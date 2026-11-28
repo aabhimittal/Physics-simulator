@@ -344,18 +344,23 @@ Getting there took two findings:
   for the new ones) and shoved forward, back and sideways.
 
 `walker_in_3d_walks_and_catches_itself_sideways` walks it 12 s and shoves it sideways
-(about 120 and 200 N for 0.2 s) at four moments of the stride. Against the hand-written 3D
-SIMBICON it replaced:
+(about 120 and 200 N for 0.2 s) at four moments of the stride:
 
-| | 3D SIMBICON (hand-written) | trained 3D policy |
-|---|---|---|
-| walked in 12 s | 10.7 m | 14.1 m (the captured pace) |
-| drifted sideways | 1.3 m | 0.9 m |
-| sideways shoves survived | 12 of 16 | 12 of 16 |
+| | 3D SIMBICON (hand-written) | first trained policy | now |
+|---|---|---|---|
+| walked in 12 s | 10.7 m | 14.1 m | 15.7 m |
+| drifted sideways | 1.3 m | 0.9 m | 0.03 m |
+| sideways shoves survived | 12 of 16 | 12 of 16 | 13 of 16 |
 
-Limits: it cannot turn on purpose, stop, or get up (knocked down, it goes limp); and the
-policy trained only 1.2M steps (about an hour), so it is far from what more training would
-give.
+Walking straight took a third finding. Trained longer, the first policy got faster and
+drifted more (2.7 m by 3M steps): it slid sideways at a steady 0.23 m/s against its own
+heading, which its reward, a weak term for sideways speed, let it trade for pace. A reward
+for keeping to the line it set off on made things worse at first (3.1 m), because the policy
+could not see that line: nothing in its observation said how far it was off it, so the
+penalty was noise to it. Given that offset as one more input (`walk3d_obs`), it held the
+line within 600k steps. A policy can only learn to control what it can observe.
+
+Limits: it cannot turn on purpose, stop, or get up (knocked down, it goes limp).
 
 ## Car
 

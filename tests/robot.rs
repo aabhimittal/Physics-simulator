@@ -661,7 +661,8 @@ fn walker_in_3d_walks_and_catches_itself_sideways() {
     // policy trained in 3D: it walks 12 s at the captured pace, keeping fairly straight, and
     // sideways shoves (about 120 and 200 N for 0.2 s, either way, at four moments of the
     // stride) mostly make it step out and recover. (The hand-written 3D SIMBICON it replaced
-    // walked 10.7 m, drifted 1.3 m and survived 12 of the 16.)
+    // walked 10.7 m, drifted 1.3 m and survived 12 of the 16; trained without seeing how far
+    // it was off its line, the policy drifted 0.9 to 3.1 m.)
     use physics_simulator::walker3d::{self, ROLL, TORSO};
     let walk = |shove: f64, at: usize| {
         let mut r = walker3d::walker3d();
@@ -679,8 +680,8 @@ fn walker_in_3d_walks_and_catches_itself_sideways() {
         Some((r.q[0], r.q[2]))
     };
     let (distance, drift) = walk(0.0, 0).expect("fell without being shoved");
-    assert!(distance > 12.0, "only {distance:.1} m in 12 s");
-    assert!(drift.abs() < 1.3, "drifted {drift:.1} m sideways");
+    assert!(distance > 14.0, "only {distance:.1} m in 12 s");
+    assert!(drift.abs() < 0.5, "drifted {drift:.1} m sideways");
     let shoves = [0.03, -0.03, 0.05, -0.05];
     let survived = shoves
         .iter()
@@ -691,7 +692,7 @@ fn walker_in_3d_walks_and_catches_itself_sideways() {
         "{distance:.1} m in 12 s, {drift:.1} m sideways; survived {survived} of 16 sideways shoves"
     );
     assert!(
-        survived >= 10,
+        survived >= 11,
         "survived only {survived} of 16 sideways shoves"
     );
 }
