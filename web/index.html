@@ -3,10 +3,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="claude:viewport-fit-sides" content="cover">
 <title>Rigid Body Lab</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500&family=Space+Grotesk:wght@500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700&display=swap">
 <style>
-  /* Layout: the simulation fills the screen. Name and scene picker float at the top,
-     the explanation, energy readout and controls sit along the bottom. */
+  /* The simulation fills the screen. Around it, quiet panels: the scene list on the left,
+     the current scene's sheet (what it is, live readings, controls) at the bottom. */
   :root {
     --bg: #e4ebf1;
     --floor: #d2dce5;
@@ -17,82 +17,161 @@
     --line: #c3cfda;
     --accent: #1f4fd1;
     --on-accent: #ffffff;
+    --alarm: #b42a4e;
     --c1: #2a5bd7;
     --c2: #e3a019;
     --c3: #169c8c;
     --c4: #c93a5e;
-    --display: "Space Grotesk", system-ui, sans-serif;
-    --body: "Inter", system-ui, sans-serif;
+    --font: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+    --rail: 250px;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #0e1620; --floor: #162231; --grid: #2a3b4f; --ink: #dde7f1; --muted: #9db0c4;
-      --panel: #172433; --line: #2c3e53; --accent: #7aa2ff; --on-accent: #0b1422;
+      --bg: #0e1620; --floor: #162231; --grid: #2a3b4f; --ink: #dde7f1; --muted: #a6b8cb;
+      --panel: #172433; --line: #2c3e53; --accent: #7aa2ff; --on-accent: #0b1422; --alarm: #ff7f9c;
       --c1: #6b95ff; --c2: #f0b63f; --c3: #37c2b0; --c4: #ec6a8b;
       color-scheme: dark;
     }
   }
   :root[data-theme="dark"] {
-    --bg: #0e1620; --floor: #162231; --grid: #2a3b4f; --ink: #dde7f1; --muted: #9db0c4;
-    --panel: #172433; --line: #2c3e53; --accent: #7aa2ff; --on-accent: #0b1422;
+    --bg: #0e1620; --floor: #162231; --grid: #2a3b4f; --ink: #dde7f1; --muted: #a6b8cb;
+    --panel: #172433; --line: #2c3e53; --accent: #7aa2ff; --on-accent: #0b1422; --alarm: #ff7f9c;
     --c1: #6b95ff; --c2: #f0b63f; --c3: #37c2b0; --c4: #ec6a8b;
     color-scheme: dark;
   }
 
   html, body { height: 100%; }
-  body { margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); font: 400 14px/1.45 var(--body); }
+  body { margin: 0; overflow: hidden; background: var(--bg); color: var(--ink); font: 400 15px/1.5 var(--font); }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 
-  /* Overlays let pointer events through to the canvas except on their controls. */
-  .overlay {
-    position: fixed; left: 0; right: 0; pointer-events: none;
-    display: flex; flex-direction: column; gap: 10px;
-    padding-left: max(16px, env(safe-area-inset-left, 0px));
-    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  .panel {
+    position: fixed; z-index: 1; box-sizing: border-box;
+    background: color-mix(in srgb, var(--panel) 93%, transparent);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border: 1px solid var(--line); border-radius: 10px;
   }
-  .top { top: 0; padding-top: calc(14px + env(safe-area-inset-top, 0px)); }
-  .bottom { bottom: 0; padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .gutter-l { left: max(16px, env(safe-area-inset-left, 0px)); }
 
-  h1 { margin: 0; font: 600 20px/1.1 var(--display); letter-spacing: -0.01em; }
-  #note { margin: 0; max-width: 62ch; font-size: 15px; text-wrap: pretty; }
-  .hint { margin: 0; max-width: 62ch; color: var(--muted); font-size: 12.5px; }
-  #energy { font: 500 13px/1 var(--display); font-variant-numeric: tabular-nums; color: var(--muted); margin-right: auto; }
+  /* Top bar: the name, and page-wide tools. */
+  .bar {
+    position: fixed; z-index: 2; top: 0; left: 0; right: 0; pointer-events: none;
+    display: flex; align-items: center; gap: 12px;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px));
+  }
+  h1 { margin: 0 auto 0 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+  .bar button { pointer-events: auto; }
+
+  /* Scene list, grouped by what each scene shows. */
+  #rail { top: 56px; bottom: 16px; width: var(--rail); overflow: auto; padding: 6px 0 10px; }
+  #rail > summary { display: none; }
+  #scenes h2 { margin: 14px 16px 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  #scenes h2:first-child { margin-top: 6px; }
+  .scene {
+    display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none;
+    padding: 7px 16px 8px; border-left: 3px solid transparent;
+  }
+  .scene b { display: block; font-size: 15px; font-weight: 600; }
+  .scene span { display: block; font-size: 13px; line-height: 1.35; color: var(--muted); }
+  .scene:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .scene[aria-pressed="true"] { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .scene[aria-pressed="true"] b { color: var(--accent); }
+
+  /* The current scene: what it is, live readings, controls, how it works. */
+  #sheet {
+    left: calc(max(16px, env(safe-area-inset-left, 0px)) + var(--rail) + 12px);
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    width: min(600px, calc(100vw - var(--rail) - 60px));
+    max-height: calc(100vh - 90px); overflow: auto;
+    padding: 16px 18px 14px;
+  }
+  #title { margin: 0; font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -0.015em; }
+  #summary { margin: 4px 0 0; font-size: 16px; color: var(--muted); max-width: 60ch; }
+
+  /* Live readings: large numbers, small labels. */
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 18px; margin: 14px 0 0; }
+  .stats div { min-width: 0; }
+  .stats dt { font-size: 13px; color: var(--muted); }
+  .stats dd { margin: 0; font-size: 26px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stats dd.word { font-size: 17px; line-height: 1.3; padding-top: 3px; }
+  .stats .u { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .stats .alert dd { color: var(--alarm); }
+
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .controls { margin-top: 14px; }
 
   button {
-    pointer-events: auto; cursor: pointer;
-    font: 500 13px/1 var(--display); color: var(--ink);
-    background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 9px 12px;
+    cursor: pointer; font: 600 14px/1 var(--font); color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 9px 12px;
   }
   button:hover { border-color: var(--accent); }
-  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   [hidden] { display: none !important; } /* or a flex row's display would show it */
-  button[aria-pressed="true"], #fire { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .controls button[aria-pressed="true"], #fire { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #brakes[aria-pressed="true"] { background: var(--alarm); border-color: var(--alarm); color: var(--on-accent); }
+  kbd {
+    font: 600 11px/1 var(--font); margin-left: 8px; padding: 2px 5px; border-radius: 4px;
+    border: 1px solid currentColor; opacity: 0.6;
+  }
+
+  #more { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+  #more > summary { cursor: pointer; font-weight: 600; color: var(--accent); width: max-content; }
+  #note { margin: 8px 0 0; max-width: 66ch; text-wrap: pretty; }
+  .how { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+  .how b { color: var(--ink); font-weight: 600; }
+
+  /* Hide the panels to see the whole scene. */
+  body.bare #rail, body.bare #sheet { display: none; }
+
+  @media (max-width: 860px) {
+    :root { --rail: 0px; }
+    #rail { top: 56px; bottom: auto; width: auto; right: max(16px, env(safe-area-inset-right, 0px)); max-height: 60vh; padding: 0; }
+    #rail > summary { display: flex; justify-content: space-between; cursor: pointer; padding: 10px 16px; font-weight: 700; list-style: none; }
+    #rail > summary::-webkit-details-marker { display: none; }
+    #rail > summary::after { content: "Show"; font-weight: 600; color: var(--accent); }
+    #rail[open] > summary::after { content: "Hide"; }
+    #rail[open] > summary { border-bottom: 1px solid var(--line); }
+    #sheet { left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); width: auto; max-height: 52vh; padding: 12px 14px; }
+    h1 { font-size: 16px; white-space: nowrap; }
+    .bar button { padding: 8px 10px; white-space: nowrap; }
+    kbd { display: none; } /* no keyboard on a phone */
+    #title { font-size: 22px; }
+    #summary { font-size: 15px; }
+    .stats dd { font-size: 21px; }
+    .how { display: none; }
+  }
 </style>
 
 <canvas id="view" aria-label="3D physics simulation"></canvas>
 
-<div class="overlay top">
+<header class="bar">
   <h1>Rigid Body Lab</h1>
-  <nav class="row" id="scenes" aria-label="Scene"></nav>
-</div>
+  <button id="theme" type="button">Dark theme</button>
+  <button id="panels" type="button" aria-pressed="false">Hide panels<kbd>H</kbd></button>
+</header>
 
-<div class="overlay bottom">
-  <p id="note">Loading the simulation.</p>
-  <div class="row">
-    <span id="energy"></span>
-    <button id="fire" type="button">Fire ball</button>
-    <button id="brakes" type="button" aria-pressed="false" hidden>Brakes fail</button>
+<details id="rail" class="panel gutter-l" open>
+  <summary>Scenes</summary>
+  <nav id="scenes" aria-label="Scenes"></nav>
+</details>
+
+<section id="sheet" class="panel" aria-labelledby="title">
+  <h2 id="title">Rigid Body Lab</h2>
+  <p id="summary">Loading the simulation.</p>
+  <dl id="energy" class="stats"></dl>
+  <div class="row controls">
+    <button id="pause" type="button"><span>Pause</span><kbd>Space</kbd></button>
+    <button id="reset" type="button">Reset<kbd>R</kbd></button>
+    <button id="fire" type="button">Fire ball<kbd>F</kbd></button>
+    <button id="brakes" type="button" aria-pressed="false" hidden>Brakes fail<kbd>B</kbd></button>
     <span id="pace" class="row" role="group" aria-label="Walking pace" hidden>
-      <button type="button" data-pace="0" aria-pressed="false">Stand</button>
-      <button type="button" data-pace="1.36" aria-pressed="true">Walk</button>
-      <button type="button" data-pace="1.6" aria-pressed="false">Hurry</button>
+      <button type="button" data-pace="0" aria-pressed="false">Stand<kbd>1</kbd></button>
+      <button type="button" data-pace="1.36" aria-pressed="true">Walk<kbd>2</kbd></button>
+      <button type="button" data-pace="1.6" aria-pressed="false">Hurry<kbd>3</kbd></button>
     </span>
-    <button id="pause" type="button">Pause</button>
-    <button id="reset" type="button">Reset</button>
   </div>
-  <p class="hint" id="hint"></p>
-</div>
+  <details id="more"><summary>How it works</summary><p id="note"></p></details>
+  <ul class="how" id="hint"></ul>
+</section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
 <script>
@@ -133,6 +212,27 @@ SCENES[15] = { name: 'Walking in 3D', robot: true, walking3d: true, follow: 5, p
   note: 'The same body free to fall sideways and turn: 22 joints, with hips that also swing out and twist and ankles that also roll. It walks with the same motion-captured gait as the walking person, and balances sideways the way people do, stepping further out when it tips; a neural network trained in 3D corrects both. Tug it sideways to watch it catch itself.' };
 SCENES[14] = { name: 'Crossing', robot: true, crossing: true, person: true, group: 1, view: [Math.PI, 1.2, 16, [30.5, 0.6, 3]],
   note: 'The same car and the same walking person, now sharing the road. The car sees someone stepping off the kerb, works out where it must start braking to stop 4 m short (from v² = 2·a·d), waits while they cross, and drives on; it also stops for someone waiting at the zebra if it can do so gently. The person judges the car as people do: they wait at the kerb if it is close and not slowing, and hurry if it bears down on them mid-crossing. Nobody is scripted: the car brakes through its tyres and the person walks on their own legs. Press Brakes fail to see what happens when it cannot stop: the two collide, and momentum passes between them.' };
+// One line under each scene's name, and the scene list's groups (by what each scene shows).
+const TAGS = [
+  'Knock down a wall of 36 bricks', 'A chain reaction, one tip at a time',
+  'Momentum passed along a row of balls', 'Three pendulums that start a hair apart',
+  'Why a spin about the middle axis flips', 'Pull planks out of a 12-layer tower',
+  'Swing a pole up, then balance it', 'Four motors keep the tip on a moving ball',
+  'No motors: its energy should never change', 'One leg, balancing by where it lands',
+  'A controller learning by trial and error', 'A neural network drives the hopper',
+  'Tyres, springs and a gearbox; drive it yourself', 'Motion-captured walking, learned balance',
+  'A car and a person sharing a zebra crossing', 'Balancing sideways as well as forwards',
+];
+const GROUPS = [
+  ['People', [15, 13, 14]],
+  ['Robots', [9, 11, 10, 6, 7]],
+  ['Vehicles', [12]],
+  ['Classic physics', [8, 3, 2, 4, 1, 0, 5]],
+];
+// A scene added to SCENES but not to a group still gets a place in the list.
+const listed = GROUPS.flatMap(([, ids]) => ids);
+const unlisted = [...SCENES.keys()].filter(id => !listed.includes(id));
+if (unlisted.length) GROUPS.push(['More', unlisted]);
 const DT = 1 / 60;
 const $ = id => document.getElementById(id);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -350,8 +450,12 @@ function loadScene(id) {
   const [theta, phi, dist, target] = SCENES[id].view;
   Object.assign(orbit, { theta, phi, dist });
   orbit.target.fromArray(target);
+  $('title').textContent = SCENES[id].name;
+  $('summary').textContent = TAGS[id] ?? '';
   $('note').textContent = SCENES[id].note;
-  [...$('scenes').children].forEach(b => b.setAttribute('aria-pressed', +b.dataset.id === id));
+  document.querySelectorAll('.scene').forEach(b => b.setAttribute('aria-pressed', +b.dataset.id === id));
+  if (narrow.matches) $('rail').open = false; // on a phone the list covers the scene
+  statKey = '';
   $('fire').hidden = !!SCENES[id].robot; // robots have no contact yet
   $('brakes').hidden = !SCENES[id].crossing; // loading the scene gives the car working brakes again
   $('brakes').setAttribute('aria-pressed', 'false');
@@ -362,9 +466,18 @@ function loadScene(id) {
   buildTerrain(SCENES[id].crossing ? 1.5 : 0.8);
   tailLights = null;
   const watching = SCENES[id].learning || SCENES[id].trained; // these robots cannot be dragged
-  $('hint').textContent = (watching ? 'Drag' : 'Drag an object to pull it around. Drag empty space') + ' to look around, scroll to zoom'
-    + (SCENES[id].robot ? '.' : ', double-click to fire a ball at that spot.')
-    + (SCENES[id].car ? ' Arrow keys or WASD to drive, Reset for the autopilot.' : '');
+  const how = [
+    !watching && ['Drag a body', 'to pull it'],
+    [watching ? 'Drag' : 'Drag empty space', 'to look around'],
+    ['Scroll', 'to zoom'],
+    !SCENES[id].robot && ['Double-click', 'to fire a ball there'],
+    SCENES[id].car && ['Arrow keys or WASD', 'to drive (Reset hands back to the autopilot)'],
+  ].filter(Boolean);
+  $('hint').replaceChildren(...how.map(([what, does]) => {
+    const li = document.createElement('li');
+    li.append(Object.assign(document.createElement('b'), { textContent: what }), ` ${does}`);
+    return li;
+  }));
 }
 
 // Copies body poses out of wasm memory into the meshes; creates meshes for new bodies.
@@ -412,26 +525,62 @@ function sync() {
   if (tailLights) tailLights.emissiveIntensity = 0.15 + 2.5 * wasm.car(6);
   rods.geometry.setAttribute('position', new THREE.BufferAttribute(s.slice(3 + n * 11), 3));
   startEnergy ??= energy;
-  const share = startEnergy > 1e-6 ? ` · ${(100 * energy / startEnergy).toFixed(1)}% of start` : '';
-  const [run, seconds, metres] = [0, 1, 2].map(wasm.player);
-  $('energy').textContent = SCENES[current].learning
-    ? `Attempt ${wasm.trials() + 1} · best so far ${wasm.best_seconds().toFixed(1)} s of 10`
-    : SCENES[current].trained
-    ? `Run ${run} · ${metres.toFixed(1)} m in ${seconds.toFixed(1)} s · ${(metres / Math.max(seconds, 0.5)).toFixed(1)} m/s average`
-    : SCENES[current].crossing
-    ? `Car ${wasm.car(0).toFixed(0)} km/h · ${wasm.car(9) ? (wasm.car(5) ? 'BRAKES FAILED, coasting toward the person crossing' : 'brakes failed')
-      : wasm.car(5) ? 'braking for the person crossing' : 'road clear, driving on'}`
-      + ` · person ${['', 'knocked down', 'getting up'][wasm.walker(7)] || (wasm.walker(4) ? 'waiting at the kerb' : wasm.walker(3) > 1.5 ? 'hurrying' : 'walking')}`
-    : SCENES[current].walking3d
-    ? `${wasm.walker(1)} steps · ${wasm.walker(0).toFixed(2)} m/s average · drifted ${wasm.walker(6).toFixed(2)} m sideways`
-    : SCENES[current].walking
-    ? (wasm.walker(4) ? `Standing still · ${wasm.walker(1)} steps taken`
-      : `Walking, asked for ${wasm.walker(3).toFixed(2)} m/s · ${wasm.walker(1)} steps taken`)
-    : SCENES[current].car
-    ? `${wasm.car(0).toFixed(0)} km/h · ${wasm.car(1).toFixed(2)} g sideways · body roll ${wasm.car(2).toFixed(1)}° · front tyres slip ${wasm.car(3).toFixed(1)}°`
-      + ` · gear ${wasm.car(7) < 0 ? 'R' : wasm.car(7)} at ${(wasm.car(8) / 1000).toFixed(1)}k rpm`
-      + (wasm.car(4) ? ' · autopilot' : '')
-    : `Energy ${energy.toFixed(3)} J${share}`;
+  showStats(readings(energy));
+}
+
+// The live readings for the current scene: [label, value, unit, alarm].
+function readings(energy) {
+  const s = SCENES[current], f = (x, digits = 1) => x.toFixed(digits);
+  if (s.learning) return [['Attempt', String(wasm.trials() + 1)], ['Best so far', f(wasm.best_seconds()), 's of 10']];
+  if (s.trained) {
+    const [run, seconds, metres] = [0, 1, 2].map(wasm.player);
+    return [['Run', String(run)], ['Distance', f(metres), 'm'], ['Time', f(seconds), 's'],
+      ['Average speed', f(metres / Math.max(seconds, 0.5)), 'm/s']];
+  }
+  if (s.crossing) {
+    const [failed, braking, down] = [wasm.car(9), wasm.car(5), wasm.walker(7)];
+    return [
+      ['Car', f(wasm.car(0), 0), 'km/h'],
+      ['The car is', failed ? (braking ? 'Brakes failed, heading for the person' : 'Brakes failed')
+        : braking ? 'Braking for the person' : 'Driving on, road clear', '', !!failed],
+      ['The person is', ['', 'Knocked down', 'Getting up'][down]
+        || (wasm.walker(4) ? 'Waiting at the kerb' : wasm.walker(3) > 1.5 ? 'Hurrying' : 'Walking'), '', down === 1],
+    ];
+  }
+  if (s.walking3d) return [['Steps', String(wasm.walker(1))], ['Average speed', f(wasm.walker(0), 2), 'm/s'],
+    ['Sideways drift', f(Math.abs(wasm.walker(6)), 2), 'm']];
+  if (s.walking) return [['Doing', wasm.walker(4) ? 'Standing still' : 'Walking'],
+    ['Asked to walk at', f(wasm.walker(3), 2), 'm/s'], ['Steps', String(wasm.walker(1))]];
+  if (s.car) return [
+    ['Speed', f(wasm.car(0), 0), 'km/h'], ['Sideways', f(wasm.car(1), 2), 'g'], ['Body roll', f(wasm.car(2)), '°'],
+    ['Front tyres slip', f(wasm.car(3)), '°'], ['Gear', wasm.car(7) < 0 ? 'R' : String(wasm.car(7))],
+    ['Engine', f(wasm.car(8) / 1000), 'k rpm'], ['Driver', wasm.car(4) ? 'Autopilot' : 'You'],
+  ];
+  return [['Energy', f(energy, 3), 'J'],
+    ...(startEnergy > 1e-6 ? [['Of the start', f(100 * energy / startEnergy), '%']] : [])];
+}
+
+// Draws the readings, building the labels only when the scene's set of readings changes.
+let statKey = '';
+function showStats(list) {
+  const el = $('energy');
+  const key = list.map(r => r[0]).join('|');
+  if (key !== statKey) {
+    statKey = key;
+    el.replaceChildren(...list.map(([label]) => {
+      const item = document.createElement('div');
+      item.innerHTML = '<dt></dt><dd><span class="v"></span><span class="u"></span></dd>';
+      item.querySelector('dt').textContent = label;
+      return item;
+    }));
+  }
+  list.forEach(([, value, unit = '', alarm = false], k) => {
+    const item = el.children[k], dd = item.querySelector('dd');
+    item.querySelector('.v').textContent = value;
+    item.querySelector('.u').textContent = unit;
+    dd.classList.toggle('word', !/^[-\d.R]/.test(value));
+    item.classList.toggle('alert', alarm);
+  });
 }
 
 // Pointer: grab the body under the cursor, otherwise orbit the camera.
@@ -485,8 +634,9 @@ canvas.addEventListener('dblclick', e => {
   fire();
 });
 
-$('fire').onclick = () => {
-  aim(innerWidth / 2, innerHeight / 2);
+$('fire').onclick = () => { // at the middle of the scene, wherever the panels put it on screen
+  const r = canvas.getBoundingClientRect(), p = orbit.target.clone().project(camera);
+  aim(r.left + (p.x + 1) / 2 * r.width, r.top + (1 - p.y) / 2 * r.height);
   fire();
 };
 $('reset').onclick = () => loadScene(current);
@@ -501,11 +651,42 @@ $('pace').onclick = e => {
   wasm.set_pace(+pace);
   [...$('pace').children].forEach(b => b.setAttribute('aria-pressed', String(b === e.target)));
 };
+const showPaused = () => { $('pause').firstChild.textContent = paused ? 'Play' : 'Pause'; };
 $('pause').onclick = () => {
   paused = !paused;
-  $('pause').textContent = paused ? 'Play' : 'Pause';
+  showPaused();
 };
-$('pause').textContent = paused ? 'Play' : 'Pause';
+showPaused();
+
+// Page tools: light or dark, and the panels out of the way.
+const darkNow = () => (document.documentElement.dataset.theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+const labelTheme = () => { $('theme').textContent = darkNow() ? 'Light theme' : 'Dark theme'; };
+$('theme').onclick = () => {
+  document.documentElement.dataset.theme = darkNow() ? 'light' : 'dark';
+  labelTheme();
+};
+labelTheme();
+$('panels').onclick = () => {
+  const bare = document.body.classList.toggle('bare');
+  $('panels').setAttribute('aria-pressed', String(bare));
+  $('panels').firstChild.textContent = bare ? 'Show panels' : 'Hide panels';
+  frameScene();
+};
+
+// Keyboard shortcuts, as labelled on the buttons. Space and Enter on a focused button
+// already press it, so those are left alone there.
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if ((e.code === 'Space' || e.code === 'Enter') && e.target.closest('button, summary')) return;
+  const press = id => { if (!$(id).hidden && !$(id).closest('[hidden]')) { e.preventDefault(); $(id).click(); } };
+  const pace = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code];
+  if (e.code === 'Space') press('pause');
+  else if (e.code === 'KeyR') press('reset');
+  else if (e.code === 'KeyF') press('fire');
+  else if (e.code === 'KeyB') press('brakes');
+  else if (e.code === 'KeyH') press('panels');
+  else if (pace !== undefined && !$('pace').hidden) $('pace').children[pace].click();
+});
 // Keyboard driving in the car scene. The first key press hands over from the autopilot.
 const keys = new Set();
 const driveKeys = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' };
@@ -521,21 +702,40 @@ function steerByKeys() {
   wasm.drive(keys.has('up') - keys.has('down'), keys.has('left') - keys.has('right'));
 }
 
-new Set([15, 14, 13, 12, 9, 11, 10, 6, 7, 8, 5, ...SCENES.keys()]).forEach(id => { // robots and vehicles first, then the rest
-  const s = SCENES[id];
-  const b = document.createElement('button');
-  b.type = 'button';
-  b.dataset.id = id;
-  b.textContent = s.name;
-  b.onclick = () => loadScene(id);
-  $('scenes').append(b);
-});
+for (const [group, ids] of GROUPS) {
+  $('scenes').append(Object.assign(document.createElement('h2'), { textContent: group }));
+  for (const id of ids) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'scene';
+    b.dataset.id = id;
+    b.setAttribute('aria-pressed', 'false');
+    b.append(Object.assign(document.createElement('b'), { textContent: SCENES[id].name }),
+      Object.assign(document.createElement('span'), { textContent: TAGS[id] ?? '' }));
+    b.onclick = () => loadScene(id);
+    $('scenes').append(b);
+  }
+}
+const narrow = matchMedia('(max-width: 860px)');
+if (narrow.matches) $('rail').open = false;
 
+// The scene's centre goes in the middle of the space the panels leave free, not behind them.
+function frameScene() {
+  const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+  const rail = $('rail').getBoundingClientRect();
+  const bare = document.body.classList.contains('bare');
+  const beside = !bare && !narrow.matches ? rail.right : 0;
+  const below = bare ? 0 : h - $('sheet').getBoundingClientRect().top;
+  camera.aspect = w / h;
+  camera.setViewOffset(w, h, -beside / 2, below / 3, w, h);
+  camera.updateProjectionMatrix();
+}
 new ResizeObserver(() => {
   renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-  camera.aspect = canvas.clientWidth / canvas.clientHeight;
-  camera.updateProjectionMatrix();
+  frameScene();
 }).observe(canvas);
+narrow.addEventListener('change', frameScene);
+new ResizeObserver(frameScene).observe($('sheet'));
 
 let last = performance.now(), behind = 0;
 function frame(now) {
@@ -576,6 +776,7 @@ fetch('sim.wasm')
     requestAnimationFrame(frame);
   })
   .catch(err => {
-    $('note').textContent = `Could not load sim.wasm (${err.message}). Serve this folder over HTTP, for example: python3 -m http.server -d web`;
+    $('title').textContent = 'The simulation did not load';
+    $('summary').textContent = `Could not load sim.wasm (${err.message}). Serve this folder over HTTP, for example: python3 -m http.server -d web`;
   });
 </script>

@@ -23,6 +23,13 @@ pendulum. Six rigid-body scenes: a block tower, a brick wall, dominoes, Newton's
 (chaos), and the tennis racket theorem in zero gravity. Drag any object, drag
 empty space to orbit, scroll to zoom, double-click to fire a ball.
 
+Scenes are listed by what they show (people, robots, vehicles, classic physics), each with
+a line on what to look for. The current scene's sheet gives its live readings (speed, body
+roll, energy, sideways drift and so on, as large numbers), its controls, and how it works.
+Keys: Space pauses, R resets, F fires a ball, B fails the car's brakes, 1, 2 and 3 set the
+walking pace, H hides the panels. Light and dark themes follow the system, or the button.
+The type is Atkinson Hyperlegible Next, drawn by the Braille Institute for legibility.
+
 ## Build and test
 
 ```sh
