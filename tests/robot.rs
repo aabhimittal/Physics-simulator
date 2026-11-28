@@ -692,7 +692,7 @@ fn walker_in_3d_walks_and_catches_itself_sideways() {
         "{distance:.1} m in 12 s, {drift:.1} m sideways; survived {survived} of 16 sideways shoves"
     );
     assert!(
-        survived >= 11,
+        survived >= 13,
         "survived only {survived} of 16 sideways shoves"
     );
 }

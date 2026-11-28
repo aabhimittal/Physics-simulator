@@ -348,9 +348,9 @@ Getting there took two findings:
 
 | | 3D SIMBICON (hand-written) | first trained policy | now |
 |---|---|---|---|
-| walked in 12 s | 10.7 m | 14.1 m | 15.7 m |
-| drifted sideways | 1.3 m | 0.9 m | 0.03 m |
-| sideways shoves survived | 12 of 16 | 12 of 16 | 13 of 16 |
+| walked in 12 s | 10.7 m | 14.1 m | 16.6 m |
+| drifted sideways | 1.3 m | 0.9 m | 0.11 m |
+| sideways shoves survived | 12 of 16 | 12 of 16 | 15 of 16 |
 
 Walking straight took a third finding. Trained longer, the first policy got faster and
 drifted more (2.7 m by 3M steps): it slid sideways at a steady 0.23 m/s against its own
@@ -358,7 +358,9 @@ heading, which its reward, a weak term for sideways speed, let it trade for pace
 for keeping to the line it set off on made things worse at first (3.1 m), because the policy
 could not see that line: nothing in its observation said how far it was off it, so the
 penalty was noise to it. Given that offset as one more input (`walk3d_obs`), it held the
-line within 600k steps. A policy can only learn to control what it can observe.
+line within 600k steps (0.03 m in 12 s, 13 of 16 shoves); the committed policy trained on to
+2.7M, trading 8 cm more drift for two more shoves survived. A policy can only learn to
+control what it can observe.
 
 Limits: it cannot turn on purpose, stop, or get up (knocked down, it goes limp).
 
