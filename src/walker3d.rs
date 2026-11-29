@@ -389,8 +389,8 @@ fn settle(r: &mut Robot) {
 /// straight and the hips hold the torso upright, feet apart, the legs hold the pose they
 /// stopped in. Sideways: the hips share holding the torso level and, turning together (with
 /// both feet down the legs and pelvis are a parallelogram), slide the pelvis back over the
-/// middle of the feet. The policy's corrections bias the lean forward and sideways and the
-/// heading held (`offsets`).
+/// middle of the feet. The policy's corrections bias the lean forward (rad at the ankles),
+/// where sideways the pelvis is pulled to (0.5 m per unit), and the heading held (`offsets`).
 fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &mut [f64]) {
     let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
     let yaw = off_course(r).2;
@@ -406,7 +406,9 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &
     let lean = gain * (along(com) - middle) + damping * along(com_vel) + offsets[0];
     let apart = (a - b).abs() > 0.15;
     let centre = (ankles[0] + ankles[1]) / 2.0;
-    let slide = -(1500.0 * across(com - centre) + 300.0 * across(com_vel)) + offsets[1];
+    // The policy moves where the pelvis is pulled to, up to 15 cm either way.
+    let shift = 0.5 * offsets[1];
+    let slide = -(1500.0 * (across(com - centre) - shift) + 300.0 * across(com_vel));
     for leg in LEGS {
         // Knees straighten gently: the 3D walker stops with the front knee still well bent,
         // and snapping it straight launched the body up and over.
