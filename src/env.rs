@@ -33,7 +33,7 @@ pub enum Task {
     /// The 3D walker: walk like the motion capture, as `Imitate`, and keep straight. The
     /// policy corrects the planar controller's targets as `Imitate` does, and the sideways
     /// rule's foot placement and heading (`walker3d::drive3d`); observation
-    /// `walker3d::walk3d_obs`; reward as `Imitate`'s, plus not drifting sideways or turning.
+    /// `walker3d::walk3d_obs`; reward as `Imitate`'s, plus keeping to the line it set off on.
     /// Shoved forward, back and sideways.
     Walk3d,
 }
@@ -375,12 +375,15 @@ impl Env {
                 let planar = r.shadow.as_ref().unwrap();
                 let pose = (-10.0 * robot::imitation_error(planar)).exp();
                 let speed = (-16.0 * (r.qd[0] - r.command).powi(2)).exp();
-                let straight = (-4.0 * (r.qd[2].powi(2) + r.q[walker3d::YAW].powi(2))).exp();
+                // Keeping to the line it set off on, not just not sliding: a weak term for
+                // sideways speed alone let it trade 0.23 m/s of steady slide for speed.
+                let (z, vz, yaw) = (r.q[2], r.qd[2], r.q[walker3d::YAW]);
+                let straight = (-(10.0 * vz * vz + 10.0 * yaw * yaw + 2.0 * z * z)).exp();
                 let fallen = r.q[1] - r.floor_height(r.q[0]) < 0.7
                     || r.q[walker3d::TORSO].abs() > 0.6
                     || r.q[walker3d::ROLL].abs() > 0.6
                     || r.q[walker3d::YAW].abs() > 1.0;
-                (0.4 * pose + 0.4 * speed + 0.2 * straight, fallen)
+                (0.35 * pose + 0.35 * speed + 0.3 * straight, fallen)
             }
             Task::Imitate => {
                 // DeepMimic's reward: near 1 when the pose matches, falling off smoothly.

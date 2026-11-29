@@ -283,8 +283,9 @@ fn support(r: &Robot, frames: &[(Vec3, crate::Quat)], planar: &Robot) -> usize {
 
 /// What the 3D walking policy sees: the planar walking policy's observation of the stand-in
 /// (`robot::imitation_obs`), then the torso's roll and heading and their rates, the sideways
-/// speed, how far the centre of mass is beside the stance foot, and each hip's sideways angle
-/// (stance, then swing). Rates scaled by 0.1.
+/// speed, how far the centre of mass is beside the stance foot, each hip's sideways angle
+/// (stance, then swing), and how far it is beside the line it set off on (which its reward
+/// asks it to keep to). Rates scaled by 0.1.
 pub fn walk3d_obs(r: &Robot) -> Vec<f64> {
     let planar = r
         .shadow
@@ -303,6 +304,7 @@ pub fn walk3d_obs(r: &Robot) -> Vec<f64> {
         com.z - frames[LEGS[side] + FOOT].0.z,
         r.q[LEGS[side]],
         r.q[LEGS[1 - side]],
+        r.q[2],
     ]);
     obs
 }
