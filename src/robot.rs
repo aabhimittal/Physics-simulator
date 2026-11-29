@@ -141,7 +141,7 @@ pub struct Robot {
     /// exceeds the friction limit, when the anchor slides along (Coulomb friction).
     anchors: Vec<Option<Vec3>>,
     /// The joint angles the walker holds while standing still (empty while walking).
-    held: Vec<f64>,
+    pub(crate) held: Vec<f64>,
     /// A planar walker standing in for this body's forward motion, kept between steps for its
     /// controller's state (`walker3d::mimic3d`).
     pub shadow: Option<Box<Robot>>,
@@ -1534,7 +1534,7 @@ fn stand(r: &mut Robot) {
 
 /// The ankle strategy's gains: ankle angle per metre the centre of mass is beyond the middle
 /// of the feet, and per m/s it moves (negative: toe down, which tips the shins back).
-const STAND_LEAN: (f64, f64) = (-4.0, -1.0);
+pub(crate) const STAND_LEAN: (f64, f64) = (-4.0, -1.0);
 
 /// The joints the get-up policy moves (hips, knees and ankles, then shoulders and elbows),
 /// and the range of target angles it can ask of each (rad).
