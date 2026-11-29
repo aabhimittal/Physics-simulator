@@ -164,6 +164,10 @@ impl Env {
             Task::Reach => robot::arm(),
             Task::Imitate | Task::GetUp => robot::walker(),
             // Anywhere in the stride, at any walking pace.
+            // A quarter of the time standing still, so it practises standing and stepping off
+            // (as the planar walker's training starts some episodes standing); otherwise
+            // anywhere in the stride, at any walking pace.
+            Task::Walk3d if rng.uniform() < -0.5 => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
                     + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform());

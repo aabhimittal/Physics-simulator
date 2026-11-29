@@ -374,6 +374,21 @@ pub fn walker3d_in_stride(pace: f64, phase: f64) -> Robot {
     r
 }
 
+/// The 3D walker standing still, upright, feet together, under `drive3d` (no policy yet):
+/// its stand-in in standing mode, so it stays put until asked to walk.
+pub fn walker3d_standing() -> Robot {
+    let mut r = body();
+    let mut planar = crate::robot::walker();
+    planar.command = 0.0;
+    crate::robot::start_in_stride(&mut planar, 0.0);
+    planar.memory[4] = 1.0;
+    r.memory = planar.memory;
+    r.command = 0.0;
+    r.shadow = Some(Box::new(planar));
+    r.controller = Some(drive3d);
+    r
+}
+
 /// The pose to stand in, taken as the walker stops: the legs as they are, but each knee
 /// straightened and each foot put down flat (as `robot::settle` does for the planar walker).
 fn settle(r: &mut Robot) {
