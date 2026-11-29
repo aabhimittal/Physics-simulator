@@ -145,6 +145,10 @@ pub struct Robot {
     /// A planar walker standing in for this body's forward motion, kept between steps for its
     /// controller's state (`walker3d::mimic3d`).
     pub shadow: Option<Box<Robot>>,
+    /// Which way to walk (rad, as a yaw: 0 is +x), along the line through `line` (x, z):
+    /// the 3D walker's course (`walker3d::steer`).
+    pub heading: f64,
+    pub line: [f64; 2],
 }
 
 impl Robot {
@@ -169,6 +173,8 @@ impl Robot {
             terrain: Vec::new(),
             held: Vec::new(),
             shadow: None,
+            heading: 0.0,
+            line: [0.0; 2],
         }
     }
 

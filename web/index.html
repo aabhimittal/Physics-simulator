@@ -163,6 +163,10 @@
     <button id="reset" type="button">Reset<kbd>R</kbd></button>
     <button id="fire" type="button">Fire ball<kbd>F</kbd></button>
     <button id="brakes" type="button" aria-pressed="false" hidden>Brakes fail<kbd>B</kbd></button>
+    <span id="turning" class="row" role="group" aria-label="Turn" hidden>
+      <button type="button" data-turn="0.785">Turn left<kbd>←</kbd></button>
+      <button type="button" data-turn="-0.785">Turn right<kbd>→</kbd></button>
+    </span>
     <span id="pace" class="row" role="group" aria-label="Walking pace" hidden>
       <button type="button" data-pace="0" aria-pressed="false">Stand<kbd>1</kbd></button>
       <button type="button" data-pace="1.36" aria-pressed="true">Walk<kbd>2</kbd></button>
@@ -460,6 +464,7 @@ function loadScene(id) {
   $('brakes').hidden = !SCENES[id].crossing; // loading the scene gives the car working brakes again
   $('brakes').setAttribute('aria-pressed', 'false');
   $('pace').hidden = !SCENES[id].walking;
+  $('turning').hidden = !SCENES[id].walking3d;
   [...$('pace').children].forEach(b => b.setAttribute('aria-pressed', String(b.dataset.pace === '1.36')));
   road.visible = markings.visible = !!(SCENES[id].car || SCENES[id].crossing);
   zebra.visible = !!SCENES[id].crossing;
@@ -547,8 +552,8 @@ function readings(energy) {
         || (wasm.walker(4) ? 'Waiting at the kerb' : wasm.walker(3) > 1.5 ? 'Hurrying' : 'Walking'), '', down === 1],
     ];
   }
-  if (s.walking3d) return [['Steps', String(wasm.walker(1))], ['Average speed', f(wasm.walker(0), 2), 'm/s'],
-    ['Sideways drift', f(Math.abs(wasm.walker(6)), 2), 'm']];
+  if (s.walking3d) return [['Steps', String(wasm.walker(1))], ['Speed', f(wasm.walker(8), 2), 'm/s'],
+    ['Off its line', f(Math.abs(wasm.walker(9)), 2), 'm'], ['Facing', f(wasm.walker(10), 0), '°']];
   if (s.walking) return [['Doing', wasm.walker(4) ? 'Standing still' : 'Walking'],
     ['Asked to walk at', f(wasm.walker(3), 2), 'm/s'], ['Steps', String(wasm.walker(1))]];
   if (s.car) return [
@@ -645,6 +650,10 @@ $('brakes').onclick = () => {
   wasm.fail_brakes(failed ? 1 : 0);
   $('brakes').setAttribute('aria-pressed', String(failed));
 };
+$('turning').onclick = e => {
+  const angle = e.target.closest('button')?.dataset.turn;
+  if (angle !== undefined) wasm.turn(+angle);
+};
 $('pace').onclick = e => {
   const pace = e.target.dataset.pace;
   if (pace === undefined) return;
@@ -686,6 +695,10 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyB') press('brakes');
   else if (e.code === 'KeyH') press('panels');
   else if (pace !== undefined && !$('pace').hidden) $('pace').children[pace].click();
+  else if ((e.code === 'ArrowLeft' || e.code === 'ArrowRight') && !$('turning').hidden) {
+    e.preventDefault();
+    $('turning').children[e.code === 'ArrowLeft' ? 0 : 1].click();
+  }
 });
 // Keyboard driving in the car scene. The first key press hands over from the autopilot.
 const keys = new Set();

@@ -245,6 +245,11 @@ pub fn drive3d(r: &mut Robot) {
     for (a, b) in SAGITTAL {
         (planar.q[b], planar.qd[b]) = (r.q[a], r.qd[a]);
     }
+    // Its forward and sideways are along and across the heading, not the world's x and z.
+    let (f, l) = axes(r.heading);
+    let along = |v: &[f64], axis: (f64, f64)| v[0] * axis.0 + v[2] * axis.1;
+    (planar.q[0], planar.q[2]) = (along(&r.q, f), along(&r.q, l));
+    (planar.qd[0], planar.qd[2]) = (along(&r.qd, f), along(&r.qd, l));
     (planar.time, planar.command) = (r.time, r.command);
     let adjust = r.adjust.clone();
     planar.adjust = adjust.iter().take(6).copied().collect();
@@ -294,19 +299,49 @@ pub fn walk3d_obs(r: &Robot) -> Vec<f64> {
     let frames = r.frames(&r.q);
     let side = support(r, &frames, planar);
     let (com, _) = centre_of_mass(r, &frames);
+    let (offset, sideways_speed, facing) = off_course(r);
+    let (_, l) = axes(r.heading);
+    let beside = com - frames[LEGS[side] + FOOT].0;
     let mut obs = crate::robot::imitation_obs(planar);
     obs.extend([
         r.q[ROLL],
         0.1 * r.qd[ROLL],
-        r.q[YAW],
+        facing,
         0.1 * r.qd[YAW],
-        r.qd[2],
-        com.z - frames[LEGS[side] + FOOT].0.z,
+        sideways_speed,
+        beside.x * l.0 + beside.z * l.1,
         r.q[LEGS[side]],
         r.q[LEGS[1 - side]],
-        r.q[2],
+        offset,
     ]);
     obs
+}
+
+/// Forward and sideways along a heading, as (x, z) directions: where the yaw joint at that
+/// angle turns +x and +z.
+fn axes(heading: f64) -> ((f64, f64), (f64, f64)) {
+    let (s, c) = heading.sin_cos();
+    ((c, -s), (s, c))
+}
+
+/// Sets the walker's course: walk along `heading`. A new heading starts a new line, through
+/// where it is now, so a turn is not counted as straying from the old one.
+pub fn steer(r: &mut Robot, heading: f64) {
+    if heading != r.heading {
+        r.heading = heading;
+        r.line = [r.q[0], r.q[2]];
+    }
+}
+
+/// How the walker is keeping to its course (`steer`): how far it is beside the line (toward
+/// +z at heading 0), its speed across it, and how far its torso faces off the heading (rad).
+pub fn off_course(r: &Robot) -> (f64, f64, f64) {
+    let (_, l) = axes(r.heading);
+    let offset = (r.q[0] - r.line[0]) * l.0 + (r.q[2] - r.line[1]) * l.1;
+    let speed = r.qd[0] * l.0 + r.qd[2] * l.1;
+    let facing = (r.q[YAW] - r.heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+        - std::f64::consts::PI;
+    (offset, speed, facing)
 }
 
 /// The 3D walker started as the planar walker starts in stride (`robot::start_in_stride`):
@@ -341,8 +376,9 @@ fn centre_of_mass(r: &Robot, frames: &[(Vec3, crate::Quat)]) -> (Vec3, Vec3) {
 
 /// Sideways balance, turning and the feet's roll, with leg `side` on the ground: the swing
 /// leg lands out the way the body drifts (a positive hip angle swings the leg toward -z), the
-/// stance hip holds the torso level and facing +x, the swing leg points straight, and each
-/// foot lies flat across. `offsets` move the swing leg's sideways aim and the heading held.
+/// stance hip holds the torso level and facing along its heading (`steer`), the swing leg
+/// points straight, and each foot lies flat across. `offsets` move the swing leg's sideways
+/// aim and the heading held.
 fn sideways(
     r: &Robot,
     frames: &[(Vec3, crate::Quat)],
@@ -352,11 +388,13 @@ fn sideways(
 ) {
     let (stance, swing) = (LEGS[side], LEGS[1 - side]);
     let (q, qd) = (&r.q, &r.qd);
-    let (roll, yaw) = (q[ROLL], q[YAW]);
+    let (roll, yaw) = (q[ROLL], off_course(r).2);
     let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
     let (com, com_vel) = centre_of_mass(r, frames);
+    let (_, l) = axes(r.heading);
+    let across = |v: Vec3| v.x * l.0 + v.z * l.1;
     let ankle = frames[stance + FOOT].0;
-    let drift = SIDEWAYS_GAINS.0 * (com.z - ankle.z) + SIDEWAYS_GAINS.1 * com_vel.z;
+    let drift = SIDEWAYS_GAINS.0 * across(com - ankle) + SIDEWAYS_GAINS.1 * across(com_vel);
     let swing_out = pd(
         roll + q[swing],
         qd[ROLL] + qd[swing],

@@ -117,6 +117,8 @@ pub struct Env {
     shove_left: u32,
     /// The walking speed the imitating walker is asked to change to (m/s).
     pace: f64,
+    /// The heading the 3D walker is asked to turn to, and how fast it turns there (rad/s).
+    turn: (f64, f64),
 }
 
 impl Env {
@@ -133,6 +135,7 @@ impl Env {
             rng: Rng::new(0),
             shove_left: 0,
             pace: 0.0,
+            turn: (0.0, 0.0),
         };
         env.reset(0);
         env
@@ -173,6 +176,7 @@ impl Env {
             r.controller = None;
         }
         self.pace = r.command;
+        self.turn = (0.0, 0.0);
         match self.task {
             Task::Balance => r.q[1] = 0.0, // upright
             Task::Hop => r.q[1] = 1.0,     // standing on the ground
@@ -283,6 +287,18 @@ impl Env {
                 .collect();
         } else if self.task == Task::Walk3d {
             self.robot.adjust = walk3d_adjust(action);
+            // About every three seconds, half the time, a turn: 30 to 90 degrees either way, at
+            // 17 to 29 degrees a second. Faster asks more twist of the hip per step than its
+            // 0.6 rad allows (a step is 0.6 s); trained at up to 90 degrees a second, the policy
+            // only got worse.
+            if self.rng.uniform() > 1.0 - 1.0 / 90.0 && self.rng.uniform() > 0.0 {
+                let angle = (1.05 + 0.55 * self.rng.uniform()) * self.rng.uniform().signum();
+                self.turn = (self.robot.heading + angle, 0.4 + 0.1 * self.rng.uniform());
+            }
+            let (goal, rate) = self.turn;
+            let heading = self.robot.heading;
+            let next = heading + (goal - heading).clamp(-rate * Self::DT, rate * Self::DT);
+            walker3d::steer(&mut self.robot, next);
             // A new pace about every three seconds, ramped to at 0.8 m/s² (no stops: the
             // planar walker's standing is not made for balancing sideways).
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 {
@@ -374,15 +390,16 @@ impl Env {
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
                 let pose = (-10.0 * robot::imitation_error(planar)).exp();
-                let speed = (-16.0 * (r.qd[0] - r.command).powi(2)).exp();
+                // Speed along its heading: the stand-in's forward speed.
+                let speed = (-16.0 * (planar.qd[0] - r.command).powi(2)).exp();
                 // Keeping to the line it set off on, not just not sliding: a weak term for
                 // sideways speed alone let it trade 0.23 m/s of steady slide for speed.
-                let (z, vz, yaw) = (r.q[2], r.qd[2], r.q[walker3d::YAW]);
+                let (z, vz, yaw) = walker3d::off_course(r);
                 let straight = (-(10.0 * vz * vz + 10.0 * yaw * yaw + 2.0 * z * z)).exp();
                 let fallen = r.q[1] - r.floor_height(r.q[0]) < 0.7
                     || r.q[walker3d::TORSO].abs() > 0.6
                     || r.q[walker3d::ROLL].abs() > 0.6
-                    || r.q[walker3d::YAW].abs() > 1.0;
+                    || yaw.abs() > 1.0;
                 (0.35 * pose + 0.35 * speed + 0.3 * straight, fallen)
             }
             Task::Imitate => {

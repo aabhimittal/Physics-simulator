@@ -27,7 +27,7 @@ Scenes are listed by what they show (people, robots, vehicles, classic physics),
 a line on what to look for. The current scene's sheet gives its live readings (speed, body
 roll, energy, sideways drift and so on, as large numbers), its controls, and how it works.
 Keys: Space pauses, R resets, F fires a ball, B fails the car's brakes, 1, 2 and 3 set the
-walking pace, H hides the panels. Light and dark themes follow the system, or the button.
+walking pace, the left and right arrows turn the 3D walker 45 degrees, H hides the panels. Light and dark themes follow the system, or the button.
 The type is Atkinson Hyperlegible Next, drawn by the Braille Institute for legibility.
 
 ## Build and test
@@ -235,10 +235,19 @@ slope at four points of the stride (where a foot lands decides a lot):
 | uphill 12, 15, 20% | 11 of 12 | 11 of 12 |
 | downhill 12, 15, 20% | 2 of 12 | 12 of 12 |
 
-`walker_takes_kerbs_and_steep_slopes` holds it to most of this. A 15 cm kerb still trips it
-more often than not: the policy may move each joint target only 0.3 rad from the capture's,
-which may not lift the toe that far. It walks random courses of 8% slopes and 5 cm steps (the
-blind policy did too), and the crossing's pavement meets the road in dropped kerbs.
+`walker_takes_kerbs_and_steep_slopes` holds it to most of this. It walks random courses of
+8% slopes and 5 cm steps (the blind policy did too), and the crossing's pavement meets the
+road in dropped kerbs.
+
+A 15 cm kerb still trips it, and not for want of reach. Its corrections to the swing hip and
+knee were often pushing against their 0.3 rad limit, so they were given 0.5 rad and it was
+retrained on courses with steps up to 20 cm: steps of 8 to 12 cm up went from 9 to 11 of 12,
+but steps down and stopping broke, and 15 cm fell from 1 of 4 to none. Watching it fail
+shows why: its foot often lands just short of the kerb, and the next swing, which lifts the
+toe to 15 cm only in mid-swing, as the captured walk does, reaches the edge still 3 to 11 cm
+up and catches the kerb's face. A person takes a kerb from close in with a different
+movement, the knee lifted high before the foot goes forward. A captured step up (CMU has
+people climbing stairs), blended in when the policy sees a step ahead, is the fix.
 
 It lands heel first, steps evenly, and once knocked down goes limp, then gets up (below).
 To retrain: `python3 python/train_hopper.py imitate 2500000 0`, which starts from the
@@ -362,7 +371,20 @@ line within 600k steps (0.03 m in 12 s, 13 of 16 shoves); the committed policy t
 2.7M, trading 8 cm more drift for two more shoves survived. A policy can only learn to
 control what it can observe.
 
-Limits: it cannot turn on purpose, stop, or get up (knocked down, it goes limp).
+It turns. Its course is a heading and a line rather than the x axis (`walker3d::steer`): the
+stand-in, the sideways rule and the policy all work in a frame turned to the heading, and a
+new heading starts a new line where it is, so a turn does not count as straying. The policy
+never practised turning, yet `walker_in_3d_turns` turns it 90 degrees left, 90 right and right
+round, ending within 0.1 rad of the new heading and 0.2 m of the new line. It turns at about
+30 degrees a second (in the page, the arrow keys), as a person walking does: a planted foot
+lets the body twist only as far as the hip turns, 0.6 rad, in a 0.6 s step, so faster turns
+ask the impossible. (Trained on turns at up to 90 degrees a second, the policy only got worse.)
+
+Limits: it cannot stop or get up (knocked down, it goes limp). Stopping needs more than the
+planar walker's way: that stops at the footfall that halts it going forward, blind to the
+body still swaying sideways (about 0.4 m/s there), and its standing is written by hand, so
+training cannot improve it. A standing the policy can correct, trained on stops, is the
+upgrade, and getting up depends on it.
 
 ## Car
 

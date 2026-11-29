@@ -20,11 +20,13 @@ struct State {
     grabbed: Option<usize>,
     /// Walking scene: the pace the page asks the walker for (m/s), eased toward each frame.
     pace: f64,
+    /// 3D walking scene: the heading the page asks for (rad), turned toward each frame.
+    heading: f64,
 }
 
 thread_local! {
     static STATE: RefCell<State> =
-        RefCell::new(State { world: scenes::load(0), robot: None, learner: None, player: None, out: Vec::new(), grabbed: None, pace: robot::WALKING_SPEED });
+        RefCell::new(State { world: scenes::load(0), robot: None, learner: None, player: None, out: Vec::new(), grabbed: None, pace: robot::WALKING_SPEED, heading: 0.0 });
 }
 
 fn with<T>(f: impl FnOnce(&mut State) -> T) -> T {
@@ -54,6 +56,7 @@ pub extern "C" fn load(scene: u32) {
         }
         s.grabbed = None;
         s.pace = robot::WALKING_SPEED;
+        s.heading = 0.0;
     })
 }
 
@@ -68,6 +71,12 @@ pub extern "C" fn step(dt: f64) {
         // walker's pace eases toward the page's request at 0.8 m/s², as it was trained to.
         Some(r) => {
             r.command += (s.pace - r.command).clamp(-0.8 * dt, 0.8 * dt);
+            // The 3D walker turns toward the asked heading at about 30 degrees a second: its
+            // hip twists at most 0.6 rad in a step, which faster turns need more than.
+            if r.links.len() == crate::walker3d::PARTS.len() {
+                let next = r.heading + (s.heading - r.heading).clamp(-0.5 * dt, 0.5 * dt);
+                crate::walker3d::steer(r, next);
+            }
             r.step(dt, if r.ground { 16 } else { 8 })
         }
         None => s.world.step(dt),
@@ -285,7 +294,8 @@ pub extern "C" fn car(field: u32) -> f64 {
 
 /// Walker readout: `[average speed m/s, steps taken, steps per second, pace asked for m/s,
 /// standing (1) or walking (0), speed now m/s, sideways position m, then (7) getting up (2),
-/// down (1) or on its feet (0)]`.
+/// down (1) or on its feet (0), then for the 3D walker (8) speed along its heading m/s,
+/// (9) how far off its line m, (10) which way it faces (degrees)]`.
 #[unsafe(no_mangle)]
 pub extern "C" fn walker(field: u32) -> f64 {
     with(|s| {
@@ -301,6 +311,10 @@ pub extern "C" fn walker(field: u32) -> f64 {
                 // 2 getting up, 1 down (limp), 0 on its feet.
                 7 if r.memory[5] > 0.0 => 2.0,
                 7 => (robot::hip_height(r) < 0.6) as u8 as f64,
+                // 3D walker: speed along its heading, how far off its line, which way it faces.
+                8 => r.shadow.as_ref().map_or(r.qd[0], |p| p.qd[0]),
+                9 => crate::walker3d::off_course(r).0,
+                10 => r.q[crate::walker3d::YAW].to_degrees(),
                 _ => r.q[2],
             }
         })
@@ -319,6 +333,12 @@ pub extern "C" fn terrain(i: u32, coord: u32) -> f64 {
             None => 0.0,
         }
     })
+}
+
+/// 3D walking scene: turn the asked heading by `angle` (rad, positive to the left).
+#[unsafe(no_mangle)]
+pub extern "C" fn turn(angle: f64) {
+    with(|s| s.heading += angle)
 }
 
 /// Walking scene: the pace to walk at (m/s); 0 stands still.
