@@ -24,7 +24,7 @@ pub enum Task {
     /// the floor ahead); action in stance/swing order; reward = how closely the pose matches
     /// the capture, plus walking at the speed asked for, which changes now and then between
     /// 0.6 and 1.6 m/s; a quarter of episodes start standing still, and half on a random
-    /// course of slopes and steps (`course`) up to 15% and 15 cm.
+    /// course of slopes and steps (`course`) up to 15% and 20 cm.
     Imitate,
     /// Walker, fallen: get up. The policy sets a target angle for each joint it moves
     /// (`robot::GETUP_JOINTS`); observation `robot::getup_obs`; reward = hip height times
@@ -39,9 +39,11 @@ pub enum Task {
 }
 
 /// Corrections the imitation policy makes: torso lean, swing hip, knee and ankle, stance
-/// knee and ankle; each up to `IMITATE_REACH` radians either way.
+/// knee and ankle; each up to `WALK_REACH` radians either way. The 3D policy corrects the
+/// same six, each up to `IMITATE_REACH`.
 pub const IMITATE_ACTIONS: usize = 6;
 pub const IMITATE_REACH: f64 = 0.3;
+pub const WALK_REACH: [f64; IMITATE_ACTIONS] = [0.3; IMITATE_ACTIONS];
 /// The paces (m/s) the walking policy is trained for.
 pub const WALKING_PACE: (f64, f64) = (robot::SLOWEST_WALK, 1.6);
 /// The 3D walking policy's corrections: `Imitate`'s six, then the swing foot's sideways aim
@@ -117,6 +119,8 @@ pub struct Env {
     shove_left: u32,
     /// The walking speed the imitating walker is asked to change to (m/s).
     pace: f64,
+    /// The heading the 3D walker is asked to turn to, and how fast it turns there (rad/s).
+    turn: (f64, f64),
 }
 
 impl Env {
@@ -133,6 +137,7 @@ impl Env {
             rng: Rng::new(0),
             shove_left: 0,
             pace: 0.0,
+            turn: (0.0, 0.0),
         };
         env.reset(0);
         env
@@ -173,6 +178,7 @@ impl Env {
             r.controller = None;
         }
         self.pace = r.command;
+        self.turn = (0.0, 0.0);
         match self.task {
             Task::Balance => r.q[1] = 0.0, // upright
             Task::Hop => r.q[1] = 1.0,     // standing on the ground
@@ -213,7 +219,7 @@ impl Env {
                 if rng.uniform() > 0.0 {
                     let hard = 0.5 + 0.5 * rng.uniform();
                     let from = r.q[0] + 1.5 + 0.5 * rng.uniform();
-                    r.terrain = course(&mut rng, from, 0.15 * hard, 0.15 * hard);
+                    r.terrain = course(&mut rng, from, 0.15 * hard, 0.2 * hard);
                 }
                 self.pace = r.command;
             }
@@ -283,6 +289,16 @@ impl Env {
                 .collect();
         } else if self.task == Task::Walk3d {
             self.robot.adjust = walk3d_adjust(action);
+            // About every three seconds, half the time, a turn: 30 to 90 degrees either way, at
+            // a gentle to a brisk turning rate, the course turning gradually as a person's does.
+            if self.rng.uniform() > 1.0 - 1.0 / 90.0 && self.rng.uniform() > 0.0 {
+                let angle = (1.05 + 0.55 * self.rng.uniform()) * self.rng.uniform().signum();
+                self.turn = (self.robot.heading + angle, 1.1 + 0.5 * self.rng.uniform());
+            }
+            let (goal, rate) = self.turn;
+            let heading = self.robot.heading;
+            let next = heading + (goal - heading).clamp(-rate * Self::DT, rate * Self::DT);
+            walker3d::steer(&mut self.robot, next);
             // A new pace about every three seconds, ramped to at 0.8 m/s² (no stops: the
             // planar walker's standing is not made for balancing sideways).
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 {
@@ -310,7 +326,11 @@ impl Env {
                 }
             }
         } else if self.task == Task::Imitate {
-            self.robot.adjust = action.iter().map(|&a| IMITATE_REACH * clean(a)).collect();
+            self.robot.adjust = action
+                .iter()
+                .zip(WALK_REACH)
+                .map(|(&a, reach)| reach * clean(a))
+                .collect();
             // About every three seconds, asked for a new pace, which the request ramps to at
             // 0.8 m/s², about as quickly as people change pace: so it learns to speed up, slow
             // down, and (a quarter of the time) stop, arriving at a footfall the standing
@@ -374,15 +394,16 @@ impl Env {
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
                 let pose = (-10.0 * robot::imitation_error(planar)).exp();
-                let speed = (-16.0 * (r.qd[0] - r.command).powi(2)).exp();
+                // Speed along its heading: the stand-in's forward speed.
+                let speed = (-16.0 * (planar.qd[0] - r.command).powi(2)).exp();
                 // Keeping to the line it set off on, not just not sliding: a weak term for
                 // sideways speed alone let it trade 0.23 m/s of steady slide for speed.
-                let (z, vz, yaw) = (r.q[2], r.qd[2], r.q[walker3d::YAW]);
+                let (z, vz, yaw) = walker3d::off_course(r);
                 let straight = (-(10.0 * vz * vz + 10.0 * yaw * yaw + 2.0 * z * z)).exp();
                 let fallen = r.q[1] - r.floor_height(r.q[0]) < 0.7
                     || r.q[walker3d::TORSO].abs() > 0.6
                     || r.q[walker3d::ROLL].abs() > 0.6
-                    || r.q[walker3d::YAW].abs() > 1.0;
+                    || yaw.abs() > 1.0;
                 (0.35 * pose + 0.35 * speed + 0.3 * straight, fallen)
             }
             Task::Imitate => {

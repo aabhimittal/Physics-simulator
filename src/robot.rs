@@ -145,6 +145,10 @@ pub struct Robot {
     /// A planar walker standing in for this body's forward motion, kept between steps for its
     /// controller's state (`walker3d::mimic3d`).
     pub shadow: Option<Box<Robot>>,
+    /// Which way to walk (rad, as a yaw: 0 is +x), along the line through `line` (x, z):
+    /// the 3D walker's course (`walker3d::steer`).
+    pub heading: f64,
+    pub line: [f64; 2],
 }
 
 impl Robot {
@@ -169,6 +173,8 @@ impl Robot {
             terrain: Vec::new(),
             held: Vec::new(),
             shadow: None,
+            heading: 0.0,
+            line: [0.0; 2],
         }
     }
 
@@ -1367,7 +1373,7 @@ pub fn walk_obs(r: &Robot) -> Vec<f64> {
 /// The walker's controller with the trained policy correcting it: `imitate`, steered by
 /// `env::walk_policy`.
 pub fn mimic_walk(r: &mut Robot) {
-    use crate::env::{IMITATE_REACH, getup_policy, walk_policy};
+    use crate::env::{WALK_REACH, getup_policy, walk_policy};
     // Knocked down, a person goes limp until they come to rest, then gets up (the get-up
     // policy, `env::Task::GetUp`, which practised from such falls and was paid to stay up, so
     // it also does the standing). Up and asked to walk, they walk on. A get-up that has not
@@ -1410,7 +1416,8 @@ pub fn mimic_walk(r: &mut Robot) {
     if r.memory[4] == 0.0 {
         r.adjust = walk_policy(&walk_obs(r))
             .iter()
-            .map(|a| IMITATE_REACH * a.clamp(-1.0, 1.0))
+            .zip(WALK_REACH)
+            .map(|(a, reach)| reach * a.clamp(-1.0, 1.0))
             .collect();
     }
     imitate(r);

@@ -27,7 +27,7 @@ Scenes are listed by what they show (people, robots, vehicles, classic physics),
 a line on what to look for. The current scene's sheet gives its live readings (speed, body
 roll, energy, sideways drift and so on, as large numbers), its controls, and how it works.
 Keys: Space pauses, R resets, F fires a ball, B fails the car's brakes, 1, 2 and 3 set the
-walking pace, H hides the panels. Light and dark themes follow the system, or the button.
+walking pace, the left and right arrows turn the 3D walker 45 degrees, H hides the panels. Light and dark themes follow the system, or the button.
 The type is Atkinson Hyperlegible Next, drawn by the Braille Institute for legibility.
 
 ## Build and test
