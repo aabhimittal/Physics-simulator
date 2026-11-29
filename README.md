@@ -362,7 +362,20 @@ line within 600k steps (0.03 m in 12 s, 13 of 16 shoves); the committed policy t
 2.7M, trading 8 cm more drift for two more shoves survived. A policy can only learn to
 control what it can observe.
 
-Limits: it cannot turn on purpose, stop, or get up (knocked down, it goes limp).
+It turns. Its course is a heading and a line rather than the x axis (`walker3d::steer`): the
+stand-in, the sideways rule and the policy all work in a frame turned to the heading, and a
+new heading starts a new line where it is, so a turn does not count as straying. The policy
+never practised turning, yet `walker_in_3d_turns` turns it 90 degrees left, 90 right and right
+round, ending within 0.1 rad of the new heading and 0.2 m of the new line. It turns at about
+30 degrees a second (in the page, the arrow keys), as a person walking does: a planted foot
+lets the body twist only as far as the hip turns, 0.6 rad, in a 0.6 s step, so faster turns
+ask the impossible. (Trained on turns at up to 90 degrees a second, the policy only got worse.)
+
+Limits: it cannot stop or get up (knocked down, it goes limp). Stopping needs more than the
+planar walker's way: that stops at the footfall that halts it going forward, blind to the
+body still swaying sideways (about 0.4 m/s there), and its standing is written by hand, so
+training cannot improve it. A standing the policy can correct, trained on stops, is the
+upgrade, and getting up depends on it.
 
 ## Car
 

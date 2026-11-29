@@ -626,6 +626,42 @@ fn walker_crosses_uneven_ground() {
 }
 
 #[test]
+fn walker_in_3d_turns() {
+    // Asked after 4 s to turn 90 degrees left, 90 right, or right round, the course turning at
+    // 0.5 rad/s (0.4 for the U-turn, about as a person walking would): it ends facing the new
+    // way and on the new line, without falling. Its policy never practised turning: its
+    // course is a heading and a line (`walker3d::steer`), and it walks along whichever.
+    use physics_simulator::walker3d::{self, ROLL, TORSO};
+    use std::f64::consts::{FRAC_PI_2, PI};
+    for (goal, rate) in [(FRAC_PI_2, 0.5), (-FRAC_PI_2, 0.5), (PI, 0.4)] {
+        let mut r = walker3d::walker3d();
+        let mut heading: f64 = 0.0;
+        for frame in 0..(14.0 / DT) as usize {
+            if frame > 240 {
+                heading += (goal - heading).clamp(-rate * DT, rate * DT);
+                walker3d::steer(&mut r, heading);
+            }
+            r.step(DT, 16);
+            assert!(
+                r.q[1] > 0.7 && r.q[TORSO].abs() < 0.6 && r.q[ROLL].abs() < 0.6,
+                "fell turning to {goal:.2} at t = {:.1}",
+                r.time
+            );
+        }
+        let (offset, _, facing) = walker3d::off_course(&r);
+        println!("turned to {goal:.2}: facing {facing:.2} rad off, {offset:.2} m off the line");
+        assert!(
+            facing.abs() < 0.2,
+            "facing {facing:.2} rad off after turning to {goal:.2}"
+        );
+        assert!(
+            offset.abs() < 0.5,
+            "{offset:.2} m off the line after turning to {goal:.2}"
+        );
+    }
+}
+
+#[test]
 fn walker_takes_kerbs_and_steep_slopes() {
     // It sees the floor ahead (`robot::walk_obs`) and trained on random courses of steps and
     // slopes, so it lifts its feet for a step up and leans back down a steep hill. Each case

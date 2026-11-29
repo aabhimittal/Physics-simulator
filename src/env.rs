@@ -290,10 +290,12 @@ impl Env {
         } else if self.task == Task::Walk3d {
             self.robot.adjust = walk3d_adjust(action);
             // About every three seconds, half the time, a turn: 30 to 90 degrees either way, at
-            // a gentle to a brisk turning rate, the course turning gradually as a person's does.
+            // 17 to 29 degrees a second. Faster asks more twist of the hip per step than its
+            // 0.6 rad allows (a step is 0.6 s); trained at up to 90 degrees a second, the policy
+            // only got worse.
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 && self.rng.uniform() > 0.0 {
                 let angle = (1.05 + 0.55 * self.rng.uniform()) * self.rng.uniform().signum();
-                self.turn = (self.robot.heading + angle, 1.1 + 0.5 * self.rng.uniform());
+                self.turn = (self.robot.heading + angle, 0.4 + 0.1 * self.rng.uniform());
             }
             let (goal, rate) = self.turn;
             let heading = self.robot.heading;

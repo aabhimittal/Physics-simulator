@@ -71,10 +71,10 @@ pub extern "C" fn step(dt: f64) {
         // walker's pace eases toward the page's request at 0.8 m/s², as it was trained to.
         Some(r) => {
             r.command += (s.pace - r.command).clamp(-0.8 * dt, 0.8 * dt);
-            // The 3D walker turns toward the asked heading at about 70 degrees a second, a
-            // brisk person's turn, as it practised (`env::Task::Walk3d`).
+            // The 3D walker turns toward the asked heading at about 30 degrees a second: its
+            // hip twists at most 0.6 rad in a step, which faster turns need more than.
             if r.links.len() == crate::walker3d::PARTS.len() {
-                let next = r.heading + (s.heading - r.heading).clamp(-1.2 * dt, 1.2 * dt);
+                let next = r.heading + (s.heading - r.heading).clamp(-0.5 * dt, 0.5 * dt);
                 crate::walker3d::steer(r, next);
             }
             r.step(dt, if r.ground { 16 } else { 8 })
