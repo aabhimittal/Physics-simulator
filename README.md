@@ -235,10 +235,19 @@ slope at four points of the stride (where a foot lands decides a lot):
 | uphill 12, 15, 20% | 11 of 12 | 11 of 12 |
 | downhill 12, 15, 20% | 2 of 12 | 12 of 12 |
 
-`walker_takes_kerbs_and_steep_slopes` holds it to most of this. A 15 cm kerb still trips it
-more often than not: the policy may move each joint target only 0.3 rad from the capture's,
-which may not lift the toe that far. It walks random courses of 8% slopes and 5 cm steps (the
-blind policy did too), and the crossing's pavement meets the road in dropped kerbs.
+`walker_takes_kerbs_and_steep_slopes` holds it to most of this. It walks random courses of
+8% slopes and 5 cm steps (the blind policy did too), and the crossing's pavement meets the
+road in dropped kerbs.
+
+A 15 cm kerb still trips it, and not for want of reach. Its corrections to the swing hip and
+knee were often pushing against their 0.3 rad limit, so they were given 0.5 rad and it was
+retrained on courses with steps up to 20 cm: steps of 8 to 12 cm up went from 9 to 11 of 12,
+but steps down and stopping broke, and 15 cm fell from 1 of 4 to none. Watching it fail
+shows why: its foot often lands just short of the kerb, and the next swing, which lifts the
+toe to 15 cm only in mid-swing, as the captured walk does, reaches the edge still 3 to 11 cm
+up and catches the kerb's face. A person takes a kerb from close in with a different
+movement, the knee lifted high before the foot goes forward. A captured step up (CMU has
+people climbing stairs), blended in when the policy sees a step ahead, is the fix.
 
 It lands heel first, steps evenly, and once knocked down goes limp, then gets up (below).
 To retrain: `python3 python/train_hopper.py imitate 2500000 0`, which starts from the

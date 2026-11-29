@@ -24,7 +24,7 @@ pub enum Task {
     /// the floor ahead); action in stance/swing order; reward = how closely the pose matches
     /// the capture, plus walking at the speed asked for, which changes now and then between
     /// 0.6 and 1.6 m/s; a quarter of episodes start standing still, and half on a random
-    /// course of slopes and steps (`course`) up to 15% and 20 cm.
+    /// course of slopes and steps (`course`) up to 15% and 15 cm.
     Imitate,
     /// Walker, fallen: get up. The policy sets a target angle for each joint it moves
     /// (`robot::GETUP_JOINTS`); observation `robot::getup_obs`; reward = hip height times
@@ -39,11 +39,9 @@ pub enum Task {
 }
 
 /// Corrections the imitation policy makes: torso lean, swing hip, knee and ankle, stance
-/// knee and ankle; each up to `WALK_REACH` radians either way. The 3D policy corrects the
-/// same six, each up to `IMITATE_REACH`.
+/// knee and ankle; each up to `IMITATE_REACH` radians either way.
 pub const IMITATE_ACTIONS: usize = 6;
 pub const IMITATE_REACH: f64 = 0.3;
-pub const WALK_REACH: [f64; IMITATE_ACTIONS] = [0.3; IMITATE_ACTIONS];
 /// The paces (m/s) the walking policy is trained for.
 pub const WALKING_PACE: (f64, f64) = (robot::SLOWEST_WALK, 1.6);
 /// The 3D walking policy's corrections: `Imitate`'s six, then the swing foot's sideways aim
@@ -219,7 +217,7 @@ impl Env {
                 if rng.uniform() > 0.0 {
                     let hard = 0.5 + 0.5 * rng.uniform();
                     let from = r.q[0] + 1.5 + 0.5 * rng.uniform();
-                    r.terrain = course(&mut rng, from, 0.15 * hard, 0.2 * hard);
+                    r.terrain = course(&mut rng, from, 0.15 * hard, 0.15 * hard);
                 }
                 self.pace = r.command;
             }
@@ -328,11 +326,7 @@ impl Env {
                 }
             }
         } else if self.task == Task::Imitate {
-            self.robot.adjust = action
-                .iter()
-                .zip(WALK_REACH)
-                .map(|(&a, reach)| reach * clean(a))
-                .collect();
+            self.robot.adjust = action.iter().map(|&a| IMITATE_REACH * clean(a)).collect();
             // About every three seconds, asked for a new pace, which the request ramps to at
             // 0.8 m/s², about as quickly as people change pace: so it learns to speed up, slow
             // down, and (a quarter of the time) stop, arriving at a footfall the standing

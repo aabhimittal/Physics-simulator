@@ -1373,7 +1373,7 @@ pub fn walk_obs(r: &Robot) -> Vec<f64> {
 /// The walker's controller with the trained policy correcting it: `imitate`, steered by
 /// `env::walk_policy`.
 pub fn mimic_walk(r: &mut Robot) {
-    use crate::env::{WALK_REACH, getup_policy, walk_policy};
+    use crate::env::{IMITATE_REACH, getup_policy, walk_policy};
     // Knocked down, a person goes limp until they come to rest, then gets up (the get-up
     // policy, `env::Task::GetUp`, which practised from such falls and was paid to stay up, so
     // it also does the standing). Up and asked to walk, they walk on. A get-up that has not
@@ -1416,8 +1416,7 @@ pub fn mimic_walk(r: &mut Robot) {
     if r.memory[4] == 0.0 {
         r.adjust = walk_policy(&walk_obs(r))
             .iter()
-            .zip(WALK_REACH)
-            .map(|(a, reach)| reach * a.clamp(-1.0, 1.0))
+            .map(|a| IMITATE_REACH * a.clamp(-1.0, 1.0))
             .collect();
     }
     imitate(r);
