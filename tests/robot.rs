@@ -662,6 +662,44 @@ fn walker_in_3d_turns() {
 }
 
 #[test]
+fn walker_in_3d_steps_off_from_standing() {
+    // Standing still, feet together, then asked to walk: it first slides its weight over one
+    // foot and stands on it, the other lifted, then steps off from there. (Lifting a foot
+    // still bearing half the weight kicked the other leg out from under it: before it learned
+    // to stand on one leg it never took a step.)
+    use physics_simulator::walker3d::{self, LEGS, ROLL, TORSO};
+    let mut r = walker3d::walker3d_standing();
+    r.controller = Some(walker3d::mimic3d);
+    let mut on_one_leg = 0.0;
+    for frame in 0..(12.0 / DT) as usize {
+        if frame >= 120 {
+            r.command = (r.command + 0.8 * DT).min(robot::WALKING_SPEED);
+        }
+        r.step(DT, 16);
+        let frames = r.frames(&r.q);
+        let foot_up = LEGS.iter().any(|&leg| frames[leg + 5].0.y > 0.09);
+        if r.memory[4] == 1.0 && foot_up {
+            on_one_leg += DT;
+        }
+        assert!(
+            r.q[1] > 0.7 && r.q[TORSO].abs() < 0.6 && r.q[ROLL].abs() < 0.6,
+            "fell stepping off at t = {:.1}",
+            r.time
+        );
+    }
+    println!(
+        "stood on one leg {on_one_leg:.2} s, then walked to x = {:.1} m in {} steps, {:.2} m aside",
+        r.q[0], r.memory[2], r.q[2]
+    );
+    assert!(
+        on_one_leg > 0.05,
+        "never stood on one leg before stepping off"
+    );
+    assert!(r.q[0] > 8.0, "walked only {:.1} m", r.q[0]);
+    assert!(r.q[2].abs() < 0.5, "{:.2} m aside", r.q[2]);
+}
+
+#[test]
 fn walker_takes_kerbs_and_steep_slopes() {
     // It sees the floor ahead (`robot::walk_obs`) and trained on random courses of steps and
     // slopes, so it lifts its feet for a step up and leans back down a steep hill. Each case

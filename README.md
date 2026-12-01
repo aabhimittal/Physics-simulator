@@ -380,27 +380,41 @@ round, ending within 0.1 rad of the new heading and 0.2 m of the new line. It tu
 lets the body twist only as far as the hip turns, 0.6 rad, in a 0.6 s step, so faster turns
 ask the impossible. (Trained on turns at up to 90 degrees a second, the policy only got worse.)
 
+It steps off from standing, as people do: weight onto one foot first, then the step.
+`walker_in_3d_steps_off_from_standing` stands it 2 s, feet together, then asks it to walk: it
+stands on one leg for a moment and walks 11 m in 10 s (and as well facing other ways, asked
+to walk at once, slower, or after standing 5 s). Before, it never took a step: the stand-in
+restarts walking at a heel strike, the rear leg pushing off, which in the plane is a small
+shuffle, but here that foot still bears half the weight and pushing it back only kicked the
+other leg forward off the floor. Standing on one leg (`walker3d::lift_off`, `balance`) took
+three findings, each found by tracing a fall:
+
+- **Two feet down is an unstable linkage.** With both feet planted the legs and pelvis are a
+  parallelogram, which gravity tips further the further it leans (about m·g per metre:
+  70 N·m at a 10 cm shift). The hips' slide only just beat that, so the weight arrived over
+  the foot at 0.3-0.4 m/s and carried on past it. Cancelling gravity's push and capping the
+  rest, it now slides over at a steady 0.1 m/s, 60% of the way while both hips can push.
+- **A foot coming off the floor has nothing to push on.** Any hip torque meant to shift the
+  body, put through a leg that is losing its load, just swings that leg; twice the
+  lifted leg swung in under the body and planted itself on the far side. Once lifting starts
+  its hip only holds it hanging.
+- **A foot is 9 cm wide.** On one foot, ankle torque over body weight is how far the centre of
+  pressure sits from the ankle, so the ankle's roll can push back by at most about 30 N·m
+  before the foot tips onto its edge. A stiff joint target asked for far more, and the
+  foot skated. The ankle now sets the centre of pressure directly, capped inside the foot.
+
+Two more were needed to walk on from there: the policy's corrections are left out of standing
+(it never learned to stand, and its corrections pushed the standing walker backward), and the
+lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
+never clears.
+
 Limits: it cannot stop or get up (knocked down, it goes limp). Standing is there
-(`walker3d::stand`: an ankle lean along the heading, the hips holding roll and pulling the
-pelvis over the middle of the feet, each correctable by the policy), and from rest, feet
-together, it holds for 10 s (pitch 0.05 rad, roll 0.01). Getting into it and out of it is what
-fails, and training did not fix either:
-
-- **Stopping.** It stops at the footfall the planar walker would stop on, still swaying
-  sideways at about 0.4 m/s, and the stand absorbs that for about a second, with or without
-  the policy. Trained on stops for 0.9M steps, with or without a quarter of its episodes
-  starting from standing, its best checkpoint stood 1.7 s after stopping; most did worse, and
-  their corrections made even the standing start fall (1.3 to 1.9 s).
-- **Stepping off.** The stand-in restarts walking at a heel strike, the rear leg pushing off.
-  In the plane that is a small shuffle; here both feet are planted and loaded, so the hip
-  driving the rear leg back only kicks the stance leg forward off the floor. Shifting the
-  weight over the stance foot first, as people do, needs one hip to hold the pelvis level
-  while the other leg hangs free, which neither `stand` (roll split between the hips) nor
-  `sideways` provides; with the handover swept over 6 settings and 3 starting phases, it never
-  took a step.
-
-Both need the same missing piece, balance on one leg: a closing step to stop in, and a weight
-shift to step off from. Getting up depends on both.
+(`walker3d::stand`), and from rest it holds, but it stops at the footfall the planar walker
+would stop on, still swaying sideways at about 0.4 m/s, and the stand absorbs that for under a
+second. Trained on stops for 0.9M steps, with or without a quarter of its episodes starting
+from standing, its best checkpoint stood 1.7 s after stopping; most did worse. Standing on one
+leg is the piece that was missing: to stop, it should catch that sway on one foot and bring
+the other alongside (a closing step). Getting up depends on stopping.
 
 ## Car
 
