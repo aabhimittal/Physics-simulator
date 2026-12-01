@@ -438,13 +438,20 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &
     let lean = gain * (along(com) - middle) + damping * along(com_vel);
     let apart = (a - b).abs() > 0.15;
     let centre = (ankles[0] + ankles[1]) / 2.0;
-    let target = on.map_or(0.0, |side| SHIFT * across(ankles[side] - centre));
-    let slide = slide(
-        r,
-        across(com - centre) - target,
-        across(com - centre),
-        across(com_vel),
-    );
+    let slide = match on {
+        Some(side) => {
+            let target = SHIFT * across(ankles[side] - centre);
+            slide(
+                r,
+                across(com - centre) - target,
+                across(com - centre),
+                across(com_vel),
+            )
+        }
+        // Back over the middle of the feet. (Stopped, they can be well apart: wider than the
+        // hips, the legs are a trapezoid gravity steadies, not a parallelogram it tips.)
+        None => -(1500.0 * across(com - centre) + 300.0 * across(com_vel)),
+    };
     for leg in LEGS {
         // Knees straighten gently: the 3D walker stops with the front knee still well bent,
         // and snapping it straight launched the body up and over.

@@ -409,12 +409,17 @@ lift has to be quick, thigh up as well as knee bent, or the stance knee sags and
 never clears.
 
 Limits: it cannot stop or get up (knocked down, it goes limp). Standing is there
-(`walker3d::stand`), and from rest it holds, but it stops at the footfall the planar walker
-would stop on, still swaying sideways at about 0.4 m/s, and the stand absorbs that for under a
-second. Trained on stops for 0.9M steps, with or without a quarter of its episodes starting
-from standing, its best checkpoint stood 1.7 s after stopping; most did worse. Standing on one
-leg is the piece that was missing: to stop, it should catch that sway on one foot and bring
-the other alongside (a closing step). Getting up depends on stopping.
+(`walker3d::stand`), and from rest it holds, but asked to stop it falls within a second.
+Trained on stops for 0.9M steps, with or without a quarter of its episodes starting from
+standing, its best checkpoint stood 1.7 s after stopping; most did worse. Standing on one leg
+does not rescue it either, because of where it stops: at the footfall the planar walker would
+stop on, which at its slowest pace lands 36 cm out to the side (catching 0.4 m/s of sway) and
+58 cm ahead of the other, the body still moving 0.6 m/s. The centre of mass is then 12-23 cm
+from either foot, far past the 4.5 cm a foot can push back over, so there is no foot to make
+a closing step from, and standing on both, the trailing leg is dragged off the floor as the
+body carries on. People shorten and narrow their last steps as they slow, so the last one
+lands under them; that, in how the walk places its last steps, is the upgrade. Getting up
+depends on stopping.
 
 ## Car
 
