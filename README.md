@@ -380,11 +380,27 @@ round, ending within 0.1 rad of the new heading and 0.2 m of the new line. It tu
 lets the body twist only as far as the hip turns, 0.6 rad, in a 0.6 s step, so faster turns
 ask the impossible. (Trained on turns at up to 90 degrees a second, the policy only got worse.)
 
-Limits: it cannot stop or get up (knocked down, it goes limp). Stopping needs more than the
-planar walker's way: that stops at the footfall that halts it going forward, blind to the
-body still swaying sideways (about 0.4 m/s there), and its standing is written by hand, so
-training cannot improve it. A standing the policy can correct, trained on stops, is the
-upgrade, and getting up depends on it.
+Limits: it cannot stop or get up (knocked down, it goes limp). Standing is there
+(`walker3d::stand`: an ankle lean along the heading, the hips holding roll and pulling the
+pelvis over the middle of the feet, each correctable by the policy), and from rest, feet
+together, it holds for 10 s (pitch 0.05 rad, roll 0.01). Getting into it and out of it is what
+fails, and training did not fix either:
+
+- **Stopping.** It stops at the footfall the planar walker would stop on, still swaying
+  sideways at about 0.4 m/s, and the stand absorbs that for about a second, with or without
+  the policy. Trained on stops for 0.9M steps, with or without a quarter of its episodes
+  starting from standing, its best checkpoint stood 1.7 s after stopping; most did worse, and
+  their corrections made even the standing start fall (1.3 to 1.9 s).
+- **Stepping off.** The stand-in restarts walking at a heel strike, the rear leg pushing off.
+  In the plane that is a small shuffle; here both feet are planted and loaded, so the hip
+  driving the rear leg back only kicks the stance leg forward off the floor. Shifting the
+  weight over the stance foot first, as people do, needs one hip to hold the pelvis level
+  while the other leg hangs free, which neither `stand` (roll split between the hips) nor
+  `sideways` provides; with the handover swept over 6 settings and 3 starting phases, it never
+  took a step.
+
+Both need the same missing piece, balance on one leg: a closing step to stop in, and a weight
+shift to step off from. Getting up depends on both.
 
 ## Car
 

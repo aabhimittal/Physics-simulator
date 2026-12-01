@@ -253,6 +253,7 @@ pub fn drive3d(r: &mut Robot) {
     (planar.time, planar.command) = (r.time, r.command);
     let adjust = r.adjust.clone();
     planar.adjust = adjust.iter().take(6).copied().collect();
+    let was_standing = r.memory[4] == 1.0;
     crate::robot::imitate(&mut planar);
     let mut torque = vec![0.0; r.q.len()];
     for (a, b) in SAGITTAL.into_iter().skip(4) {
@@ -260,6 +261,19 @@ pub fn drive3d(r: &mut Robot) {
     }
     r.memory = planar.memory;
     let frames = r.frames(&r.q);
+    if r.memory[4] == 1.0 {
+        // The stand-in has stopped: stand on both feet, balancing in both directions.
+        if !was_standing || r.held.len() != r.q.len() {
+            settle(r);
+        }
+        let offsets = [0, 6, 7].map(|k| adjust.get(k).copied().unwrap_or(0.0));
+        stand(r, &frames, offsets, &mut torque);
+        for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
+            r.ctrl[i] = t / r.links[i].gear;
+        }
+        r.shadow = Some(planar);
+        return;
+    }
     let offsets = [adjust.get(6), adjust.get(7)].map(|a| a.copied().unwrap_or(0.0));
     sideways(
         r,
@@ -358,6 +372,86 @@ pub fn walker3d_in_stride(pace: f64, phase: f64) -> Robot {
     r.shadow = Some(Box::new(planar));
     r.controller = Some(drive3d);
     r
+}
+
+/// The 3D walker standing still, upright, feet together, under `drive3d` (no policy yet):
+/// its stand-in in standing mode, so it stays put until asked to walk.
+pub fn walker3d_standing() -> Robot {
+    let mut r = body();
+    let mut planar = crate::robot::walker();
+    planar.command = 0.0;
+    crate::robot::start_in_stride(&mut planar, 0.0);
+    planar.memory[4] = 1.0;
+    r.memory = planar.memory;
+    r.command = 0.0;
+    r.shadow = Some(Box::new(planar));
+    r.controller = Some(drive3d);
+    r
+}
+
+/// The pose to stand in, taken as the walker stops: the legs as they are, but each knee
+/// straightened and each foot put down flat (as `robot::settle` does for the planar walker).
+fn settle(r: &mut Robot) {
+    r.held = r.q.clone();
+    for leg in LEGS {
+        r.held[leg + KNEE] = -0.05;
+        r.held[leg + ANKLE] = -(r.q[TORSO] + r.q[leg + THIGH] - 0.05);
+    }
+}
+
+/// Standing on both feet, the planar walker's way turned into 3D. Forward: the ankles lean the
+/// body over the middle of the feet (`robot::STAND_LEAN`); feet together, the thighs stand
+/// straight and the hips hold the torso upright, feet apart, the legs hold the pose they
+/// stopped in. Sideways: the hips share holding the torso level and, turning together (with
+/// both feet down the legs and pelvis are a parallelogram), slide the pelvis back over the
+/// middle of the feet. The policy's corrections bias the lean forward (rad at the ankles),
+/// where sideways the pelvis is pulled to (0.5 m per unit), and the heading held (`offsets`).
+fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &mut [f64]) {
+    let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
+    let yaw = off_course(r).2;
+    let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
+    let (com, com_vel) = centre_of_mass(r, frames);
+    let (f, l) = axes(r.heading);
+    let along = |v: Vec3| v.x * f.0 + v.z * f.1;
+    let across = |v: Vec3| v.x * l.0 + v.z * l.1;
+    let ankles = LEGS.map(|leg| frames[leg + FOOT].0);
+    let [a, b] = ankles.map(along);
+    let middle = (a.min(b) - 0.06 + a.max(b) + 0.16) / 2.0;
+    let (gain, damping) = crate::robot::STAND_LEAN;
+    let lean = gain * (along(com) - middle) + damping * along(com_vel) + offsets[0];
+    let apart = (a - b).abs() > 0.15;
+    let centre = (ankles[0] + ankles[1]) / 2.0;
+    // The policy moves where the pelvis is pulled to, up to 15 cm either way.
+    let shift = 0.5 * offsets[1];
+    let slide = -(1500.0 * (across(com - centre) - shift) + 300.0 * across(com_vel));
+    for leg in LEGS {
+        // Knees straighten gently: the 3D walker stops with the front knee still well bent,
+        // and snapping it straight launched the body up and over.
+        torque[leg + THIGH] = pd(q[leg + THIGH], qd[leg + THIGH], r.held[leg + THIGH], 600.0);
+        torque[leg + KNEE] = pd(q[leg + KNEE], qd[leg + KNEE], r.held[leg + KNEE], 150.0);
+        if !apart {
+            torque[leg + THIGH] = pd(
+                pitch + q[leg + THIGH],
+                qd[TORSO] + qd[leg + THIGH],
+                0.0,
+                400.0,
+            ) - 0.5 * pd(pitch, qd[TORSO], 0.0, 600.0);
+            torque[leg + KNEE] = pd(q[leg + KNEE], qd[leg + KNEE], r.held[leg + KNEE], 600.0);
+        }
+        torque[leg + ANKLE] = pd(
+            q[leg + ANKLE],
+            qd[leg + ANKLE],
+            r.held[leg + ANKLE] + lean,
+            400.0,
+        );
+        torque[leg] = -0.5 * pd(roll, qd[ROLL], 0.0, 600.0) + slide;
+        torque[leg + TWIST] = -0.5 * pd(yaw, qd[YAW], offsets[2], 300.0);
+        torque[leg + FOOT] = pd(q[leg + FOOT], qd[leg + FOOT], -(roll + q[leg]), 150.0);
+    }
+    for shoulder in ARMS {
+        torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);
+        torque[shoulder + 1] = pd(q[shoulder + 1], qd[shoulder + 1], 0.2, 30.0);
+    }
 }
 
 /// Centre of mass and its velocity.

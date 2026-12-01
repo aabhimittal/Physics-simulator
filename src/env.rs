@@ -32,9 +32,9 @@ pub enum Task {
     GetUp,
     /// The 3D walker: walk like the motion capture, as `Imitate`, and keep straight. The
     /// policy corrects the planar controller's targets as `Imitate` does, and the sideways
-    /// rule's foot placement and heading (`walker3d::drive3d`); observation
-    /// `walker3d::walk3d_obs`; reward as `Imitate`'s, plus keeping to the line it set off on.
-    /// Shoved forward, back and sideways.
+    /// rule's foot placement and heading (`walker3d::drive3d`), and standing's lean and heading
+    /// once stopped; observation `walker3d::walk3d_obs`; reward as `Imitate`'s, plus keeping to
+    /// the line it set off on. Shoved forward, back and sideways; asked to turn and to stop.
     Walk3d,
 }
 
@@ -164,6 +164,10 @@ impl Env {
             Task::Reach => robot::arm(),
             Task::Imitate | Task::GetUp => robot::walker(),
             // Anywhere in the stride, at any walking pace.
+            // A quarter of the time standing still, so it practises standing and stepping off
+            // (as the planar walker's training starts some episodes standing); otherwise
+            // anywhere in the stride, at any walking pace.
+            Task::Walk3d if rng.uniform() < 0.25 => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
                     + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform());
@@ -299,17 +303,22 @@ impl Env {
             let heading = self.robot.heading;
             let next = heading + (goal - heading).clamp(-rate * Self::DT, rate * Self::DT);
             walker3d::steer(&mut self.robot, next);
-            // A new pace about every three seconds, ramped to at 0.8 m/s² (no stops: the
-            // planar walker's standing is not made for balancing sideways).
+            // A new pace about every three seconds, ramped to at 0.8 m/s²; a quarter of the time
+            // a stop (`walker3d::stand`, which the policy corrects).
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 {
-                self.pace = WALKING_PACE.0
-                    + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * self.rng.uniform());
+                let u = self.rng.uniform();
+                self.pace = if u < -0.5 {
+                    0.0
+                } else {
+                    WALKING_PACE.0 + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * u)
+                };
             }
             let change = self.pace - self.robot.command;
             self.robot.command += change.clamp(-0.8 * Self::DT, 0.8 * Self::DT);
-            // About every two seconds, a shove on the chest for a fifth of a second: up to
-            // 300 N forward or back and 200 N sideways.
-            if self.shove_left == 0 && self.rng.uniform() > 1.0 - 1.0 / 60.0 {
+            // About every two seconds while walking, a shove on the chest for a fifth of a
+            // second: up to 300 N forward or back and 200 N sideways.
+            let standing = self.robot.memory[4] == 1.0;
+            if self.shove_left == 0 && !standing && self.rng.uniform() > 1.0 - 1.0 / 60.0 {
                 let torso = self.robot.frames(&self.robot.q)[walker3d::TORSO];
                 let force = Vec3::new(300.0 * self.rng.uniform(), 0.0, 200.0 * self.rng.uniform());
                 self.robot.external = vec![robot::Push {
@@ -389,7 +398,12 @@ impl Env {
             }
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
-                let pose = (-10.0 * robot::imitation_error(planar)).exp();
+                // Standing holds its pose by itself: only stillness counts then (as `Imitate`).
+                let pose = if r.memory[4] == 1.0 {
+                    1.0
+                } else {
+                    (-10.0 * robot::imitation_error(planar)).exp()
+                };
                 // Speed along its heading: the stand-in's forward speed.
                 let speed = (-16.0 * (planar.qd[0] - r.command).powi(2)).exp();
                 // Keeping to the line it set off on, not just not sliding: a weak term for
