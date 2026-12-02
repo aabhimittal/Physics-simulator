@@ -236,7 +236,8 @@ pub fn mimic3d(r: &mut Robot) {
 /// and the corrections in `Robot::adjust` (`env::WALK3D_ACTIONS` of them: the planar policy's
 /// six, then the swing foot's sideways aim and the heading, in radians). Forward motion,
 /// stepping and stopping are worked out on a planar stand-in that copies this body's
-/// forward-plane joints; sideways balance, turning and the feet's roll by `sideways`.
+/// forward-plane joints; sideways balance, turning and the feet's roll by `sideways`. Asked to
+/// walk from standing, it stands on one foot before stepping off (`lift_off`).
 pub fn drive3d(r: &mut Robot) {
     let mut planar = r
         .shadow
@@ -253,21 +254,37 @@ pub fn drive3d(r: &mut Robot) {
     (planar.time, planar.command) = (r.time, r.command);
     let adjust = r.adjust.clone();
     planar.adjust = adjust.iter().take(6).copied().collect();
-    let was_standing = r.memory[4] == 1.0;
+    let (was_standing, before) = (r.memory[4] == 1.0, planar.memory);
     crate::robot::imitate(&mut planar);
+    let frames = r.frames(&r.q);
+    // Asked to walk from standing: onto one foot first (`lift_off`), then step off it. Until
+    // then the stand-in is kept standing.
+    let mut step_off = None;
+    if was_standing && planar.memory[4] == 0.0 {
+        let (side, stage) = lift_off(r, &frames);
+        match stage {
+            Some(lifting) => {
+                planar.memory = before;
+                step_off = Some((side, lifting));
+            }
+            None => planar.memory[0] = side as f64,
+        }
+    }
     let mut torque = vec![0.0; r.q.len()];
     for (a, b) in SAGITTAL.into_iter().skip(4) {
         torque[a] = planar.ctrl[b] * planar.links[b].gear;
     }
     r.memory = planar.memory;
-    let frames = r.frames(&r.q);
     if r.memory[4] == 1.0 {
         // The stand-in has stopped: stand on both feet, balancing in both directions.
         if !was_standing || r.held.len() != r.q.len() {
             settle(r);
         }
-        let offsets = [0, 6, 7].map(|k| adjust.get(k).copied().unwrap_or(0.0));
-        stand(r, &frames, offsets, &mut torque);
+        match step_off {
+            Some((side, true)) => balance(r, &frames, side, &mut torque),
+            Some((side, false)) => stand(r, &frames, Some(side), &mut torque),
+            None => stand(r, &frames, None, &mut torque),
+        }
         for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
             r.ctrl[i] = t / r.links[i].gear;
         }
@@ -404,9 +421,9 @@ fn settle(r: &mut Robot) {
 /// straight and the hips hold the torso upright, feet apart, the legs hold the pose they
 /// stopped in. Sideways: the hips share holding the torso level and, turning together (with
 /// both feet down the legs and pelvis are a parallelogram), slide the pelvis back over the
-/// middle of the feet. The policy's corrections bias the lean forward (rad at the ankles),
-/// where sideways the pelvis is pulled to (0.5 m per unit), and the heading held (`offsets`).
-fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &mut [f64]) {
+/// middle of the feet, or, stepping off, most of the way over the foot it will stand `on`.
+/// (The policy's corrections are left out: no policy has yet learned to stand.)
+fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &mut [f64]) {
     let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
     let yaw = off_course(r).2;
     let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
@@ -418,12 +435,23 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &
     let [a, b] = ankles.map(along);
     let middle = (a.min(b) - 0.06 + a.max(b) + 0.16) / 2.0;
     let (gain, damping) = crate::robot::STAND_LEAN;
-    let lean = gain * (along(com) - middle) + damping * along(com_vel) + offsets[0];
+    let lean = gain * (along(com) - middle) + damping * along(com_vel);
     let apart = (a - b).abs() > 0.15;
     let centre = (ankles[0] + ankles[1]) / 2.0;
-    // The policy moves where the pelvis is pulled to, up to 15 cm either way.
-    let shift = 0.5 * offsets[1];
-    let slide = -(1500.0 * (across(com - centre) - shift) + 300.0 * across(com_vel));
+    let slide = match on {
+        Some(side) => {
+            let target = SHIFT * across(ankles[side] - centre);
+            slide(
+                r,
+                across(com - centre) - target,
+                across(com - centre),
+                across(com_vel),
+            )
+        }
+        // Back over the middle of the feet. (Stopped, they can be well apart: wider than the
+        // hips, the legs are a trapezoid gravity steadies, not a parallelogram it tips.)
+        None => -(1500.0 * across(com - centre) + 300.0 * across(com_vel)),
+    };
     for leg in LEGS {
         // Knees straighten gently: the 3D walker stops with the front knee still well bent,
         // and snapping it straight launched the body up and over.
@@ -445,9 +473,132 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], offsets: [f64; 3], torque: &
             400.0,
         );
         torque[leg] = -0.5 * pd(roll, qd[ROLL], 0.0, 600.0) + slide;
-        torque[leg + TWIST] = -0.5 * pd(yaw, qd[YAW], offsets[2], 300.0);
+        torque[leg + TWIST] = -0.5 * pd(yaw, qd[YAW], 0.0, 300.0);
         torque[leg + FOOT] = pd(q[leg + FOOT], qd[leg + FOOT], -(roll + q[leg]), 150.0);
     }
+    for shoulder in ARMS {
+        torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);
+        torque[shoulder + 1] = pd(q[shoulder + 1], qd[shoulder + 1], 0.2, 30.0);
+    }
+}
+
+/// How far over the foot it will stand on the pelvis slides the weight with both feet down:
+/// any further and the other foot is too lightly loaded for its hip to push on.
+const SHIFT: f64 = 0.6;
+
+/// Hip torque (on each hip) that slides the pelvis sideways with both feet down, bringing the
+/// centre of mass `off` metres to zero. With both feet down the legs and pelvis are a
+/// parallelogram, which gravity tips further the further it `lean`s (m·g per metre, cancelled
+/// here with margin); the error is capped, so a distant target is approached at a steady
+/// ~0.1 m/s, not lunged at (the walker then cannot stop over a 9 cm-wide foot).
+fn slide(r: &Robot, off: f64, lean: f64, speed: f64) -> f64 {
+    let weight: f64 = r.links.iter().map(|l| l.mass).sum::<f64>() * 9.81;
+    -(1500.0 * off.clamp(-0.015, 0.015) + 300.0 * speed + 0.75 * weight * lean)
+}
+
+/// Stepping off from standing, people first put their weight on one foot: lifting a foot
+/// still bearing half the weight only kicks the other leg out. Which foot to stand on (the
+/// one the centre of mass is nearer, sideways), and whether to wait, sliding the weight over
+/// it (`Some(false)`, `stand`) or on it, lifting the other (`Some(true)`, `balance`), or go:
+/// that foot is clear of the floor (`None`).
+fn lift_off(r: &Robot, frames: &[(Vec3, crate::Quat)]) -> (usize, Option<bool>) {
+    let (com, com_vel) = centre_of_mass(r, frames);
+    let (_, l) = axes(r.heading);
+    let across = |v: Vec3| v.x * l.0 + v.z * l.1;
+    let ankles = LEGS.map(|leg| frames[leg + FOOT].0);
+    let beside = ankles.map(|ankle| across(com - ankle).abs());
+    let side = (beside[1] < beside[0]) as usize;
+    let lifted = sole(r, frames, LEGS[1 - side] + FOOT);
+    if lifted > 0.03 && beside[side] < 0.04 {
+        return (side, None);
+    }
+    let centre = (ankles[0] + ankles[1]) / 2.0;
+    let shifted = (across(com - centre) - SHIFT * across(ankles[side] - centre)).abs() < 0.015
+        && across(com_vel).abs() < 0.05;
+    (
+        side,
+        Some(shifted || beside[side] < 0.035 || lifted > 0.005),
+    )
+}
+
+/// Standing on leg `side`, the weight still sliding over it and then the other foot lifted.
+/// The stance leg does it all: forward its ankle leans the body over the foot
+/// (`robot::STAND_LEAN`), sideways its ankle's roll puts the centre of pressure where it
+/// brings the centre of mass back over the ankle, and its hip holds the torso upright, level
+/// and facing ahead. The lifted leg hangs straight down in the world, thigh up, knee bent.
+fn balance(r: &Robot, frames: &[(Vec3, crate::Quat)], side: usize, torque: &mut [f64]) {
+    let (stance, swing) = (LEGS[side], LEGS[1 - side]);
+    let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
+    let yaw = off_course(r).2;
+    let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
+    let (com, com_vel) = centre_of_mass(r, frames);
+    let (f, l) = axes(r.heading);
+    let along = |v: Vec3| v.x * f.0 + v.z * f.1;
+    let across = |v: Vec3| v.x * l.0 + v.z * l.1;
+    let ankle = frames[stance + FOOT].0;
+    let (x, v) = (across(com - ankle), across(com_vel));
+    let (gain, damping) = crate::robot::STAND_LEAN;
+    let lean = gain * (along(com - ankle) - 0.05) + damping * along(com_vel);
+    // Lift once over the foot and nearly still, and having begun, carry on.
+    let lift = if (x.abs() < 0.015 && v.abs() < 0.1) || q[swing + KNEE] < -0.15 {
+        1.0
+    } else {
+        0.0
+    };
+    torque[stance + THIGH] = pd(
+        pitch + q[stance + THIGH],
+        qd[TORSO] + qd[stance + THIGH],
+        0.0,
+        400.0,
+    ) - pd(pitch, qd[TORSO], 0.0, 600.0);
+    torque[stance + KNEE] = pd(q[stance + KNEE], qd[stance + KNEE], -0.05, 600.0);
+    torque[stance + ANKLE] = pd(
+        q[stance + ANKLE],
+        qd[stance + ANKLE],
+        -(pitch + q[stance + THIGH] + q[stance + KNEE]) + lean,
+        400.0,
+    );
+    torque[swing + THIGH] = pd(
+        pitch + q[swing + THIGH],
+        qd[TORSO] + qd[swing + THIGH],
+        0.5 * lift,
+        200.0,
+    );
+    torque[swing + KNEE] = pd(q[swing + KNEE], qd[swing + KNEE], -lift, 150.0);
+    torque[swing + ANKLE] = pd(
+        q[swing + ANKLE],
+        qd[swing + ANKLE],
+        -(pitch + q[swing + THIGH] + q[swing + KNEE]),
+        50.0,
+    );
+    if lift == 0.0 && sole(r, frames, swing + FOOT) < 0.02 {
+        // Both feet still down: both hips slide the weight on over the stance foot.
+        let centre = (ankle + frames[swing + FOOT].0) / 2.0;
+        let slide = slide(r, x, across(com - centre), v);
+        torque[swing] = slide;
+        torque[stance] = -pd(roll, qd[ROLL], 0.0, 600.0) + slide;
+    } else {
+        // Lifting: the leg's hip only holds it hanging (pushing on a leg that is coming off
+        // the floor swings it in under the body).
+        let hang = pd(roll + q[swing], qd[ROLL] + qd[swing], 0.0, 300.0);
+        torque[swing] = hang;
+        torque[stance] = -pd(roll, qd[ROLL], 0.0, 600.0) - hang;
+    }
+    let turn = pd(
+        yaw + q[swing + TWIST],
+        qd[YAW] + qd[swing + TWIST],
+        0.0,
+        100.0,
+    );
+    torque[swing + TWIST] = turn;
+    torque[stance + TWIST] = -pd(yaw, qd[YAW], 0.0, 300.0) - turn;
+    // On one foot, ankle torque over body weight is how far the centre of pressure is from
+    // the ankle: put it beyond the centre of mass (by half its offset, plus 0.3 s of its
+    // speed) to push it back, but never past the foot's edge (4.5 cm), or the foot tips onto
+    // that edge and skates. A stiff joint target here asked far more than that.
+    let weight: f64 = r.links.iter().map(|l| l.mass).sum::<f64>() * 9.81;
+    torque[stance + FOOT] = (weight * (1.5 * x + 0.3 * v)).clamp(-0.035 * weight, 0.035 * weight);
+    torque[swing + FOOT] = pd(q[swing + FOOT], qd[swing + FOOT], -(roll + q[swing]), 30.0);
     for shoulder in ARMS {
         torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);
         torque[shoulder + 1] = pd(q[shoulder + 1], qd[shoulder + 1], 0.2, 30.0);
