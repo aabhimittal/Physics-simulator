@@ -38,7 +38,8 @@ pub enum Task {
     Walk3d,
     /// The 3D walker, fallen any way: get up. As `GetUp`, with every 3D joint
     /// (`walker3d::GETUP_JOINTS`), from `walker3d::fallen_poses`; observation
-    /// `walker3d::getup_obs`; reward = hip height times uprightness, plus a bonus for standing.
+    /// `walker3d::getup_obs`; reward = hip height times uprightness, doubled when still, plus
+    /// a bonus for standing.
     GetUp3d,
 }
 
@@ -429,7 +430,10 @@ impl Env {
                         .iter()
                         .any(|v| v.abs() > 25.0)
                     || r.qd.iter().any(|v| !v.is_finite());
-                (height * upright + standing, breaking)
+                // Up, it is paid twice as much for being still: passing through standing at speed
+                // left it moving too fast to stay up, and the bonus alone did not teach it to stop.
+                let still = (-4.0 * (r.qd[0].powi(2) + r.qd[2].powi(2))).exp();
+                (height * upright * (1.0 + still) + standing, breaking)
             }
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
