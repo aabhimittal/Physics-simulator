@@ -422,9 +422,13 @@ impl Env {
                 let standing = walker3d::is_standing(r) as u8 as f64;
                 // Rolled toward its side, the root's three hinges near their lock (roll
                 // ±90°), where the motion equations break down, or spinning so fast that they
-                // are about to: the episode ends there, before the numbers blow up.
-                let breaking = r.q[walker3d::ROLL].abs() > 1.3
-                    || r.qd.iter().any(|v| !v.is_finite() || v.abs() > 25.0);
+                // are about to: the episode ends there, before the numbers blow up. (Only the
+                // root's spin: the light feet flick faster than that harmlessly.)
+                let breaking = r.q[walker3d::ROLL].abs() > 1.45
+                    || r.qd[walker3d::YAW..=walker3d::TORSO]
+                        .iter()
+                        .any(|v| v.abs() > 25.0)
+                    || r.qd.iter().any(|v| !v.is_finite());
                 (height * upright + standing, breaking)
             }
             Task::Walk3d => {
