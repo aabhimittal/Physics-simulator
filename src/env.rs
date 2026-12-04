@@ -420,12 +420,12 @@ impl Env {
                 let height = ((r.q[1] - r.floor_height(r.q[0])) / 0.9).clamp(0.0, 1.0);
                 let upright = 0.5 * (1.0 + walker3d::uprightness(r));
                 let standing = walker3d::is_standing(r) as u8 as f64;
-                // Rolled right onto its side, the root's three hinges near their lock (roll
-                // ±90°), where the motion equations break down: the episode ends there.
-                (
-                    height * upright + standing,
-                    r.q[walker3d::ROLL].abs() > 1.45,
-                )
+                // Rolled toward its side, the root's three hinges near their lock (roll
+                // ±90°), where the motion equations break down, or spinning so fast that they
+                // are about to: the episode ends there, before the numbers blow up.
+                let breaking = r.q[walker3d::ROLL].abs() > 1.3
+                    || r.qd.iter().any(|v| !v.is_finite() || v.abs() > 25.0);
+                (height * upright + standing, breaking)
             }
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
