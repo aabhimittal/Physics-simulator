@@ -702,10 +702,13 @@ fn walker_in_3d_steps_off_from_standing() {
 #[test]
 fn walker_takes_kerbs_and_steep_slopes() {
     // It sees the floor ahead (`robot::walk_obs`) and trained on random courses of steps and
-    // slopes, so it lifts its feet for a step up and leans back down a steep hill. Each case
-    // with the step or slope starting at four points of the stride, as where a foot lands
-    // decides a lot; a pass is 10 s walked without falling. (Trained on flat ground only, it
-    // managed 4 of 12 steps up, 9 of 12 down, 2 of 8 descents.)
+    // slopes, so it lifts its feet for a step up and leans back down a steep hill; a kerb
+    // ahead, its swing leg also lifts partway as a captured person's did stepping up a stair
+    // (`mocap_step_up`). Each case with the step or slope starting at four points of the
+    // stride, as where a foot lands decides a lot; a pass is 10 s walked without falling.
+    // (Trained on flat ground only, it managed 4 of 12 steps up of 8-12 cm, 9 of 12 down, 2
+    // of 8 descents; trained on steps but without the captured step up, 9 of 12 and 1 of 4
+    // at 15 cm, the toe catching the kerb.)
     let walks = |terrain: Vec<[f64; 2]>| {
         let mut r = robot::walker();
         r.terrain = terrain;
@@ -720,11 +723,16 @@ fn walker_takes_kerbs_and_steep_slopes() {
         |make: &dyn Fn(f64) -> Vec<[f64; 2]>| at.iter().filter(|&&x| walks(make(x))).count();
     let step = |h: f64| move |x: f64| vec![[x, 0.0], [x + 0.01, h], [40.0, h]];
     let slope = |g: f64| move |x: f64| vec![[x, 0.0], [x + 15.0, 15.0 * g]];
-    let up: usize = [0.08, 0.10, 0.12].map(|h| passes(&step(h))).iter().sum();
+    let up: usize = [0.08, 0.10, 0.12, 0.15]
+        .map(|h| passes(&step(h)))
+        .iter()
+        .sum();
     let down: usize = [0.08, 0.10, 0.12].map(|h| passes(&step(-h))).iter().sum();
     let descents: usize = [0.12, 0.15].map(|g| passes(&slope(-g))).iter().sum();
-    println!("steps up 8-12 cm: {up}/12; down: {down}/12; descents of 12-15%: {descents}/8");
-    assert!(up >= 8, "only {up} of 12 steps up");
+    println!(
+        "steps up 8-15 cm: {up}/16; down 8-12 cm: {down}/12; descents of 12-15%: {descents}/8"
+    );
+    assert!(up >= 15, "only {up} of 16 steps up");
     assert!(down >= 11, "only {down} of 12 steps down");
     assert!(descents >= 7, "only {descents} of 8 steep descents");
 }

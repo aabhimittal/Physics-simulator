@@ -228,26 +228,38 @@ The policy sees the floor's height 0.2, 0.4, 0.6 and 0.8 m ahead of its hips
 (`env::course`) of slopes and steps up to 15% and 15 cm. Each case below starts the step or
 slope at four points of the stride (where a foot lands decides a lot):
 
-| | trained on flat ground, blind | sees ahead, trained on courses |
-|---|---|---|
-| steps up 8, 10, 12, 15 cm | 4 of 16 | 10 of 16 |
-| steps down 8, 10, 12, 15 cm | 12 of 16 | 13 of 16 |
-| uphill 12, 15, 20% | 11 of 12 | 11 of 12 |
-| downhill 12, 15, 20% | 2 of 12 | 12 of 12 |
+| | trained on flat ground, blind | sees ahead, trained on courses | + captured step up |
+|---|---|---|---|
+| steps up 8, 10, 12, 15 cm | 4 of 16 | 10 of 16 | 16 of 16 |
+| steps down 8, 10, 12, 15 cm | 12 of 16 | 13 of 16 | 13 of 16 |
+| uphill 12, 15, 20% | 11 of 12 | 11 of 12 | 12 of 12 |
+| downhill 12, 15, 20% | 2 of 12 | 12 of 12 | 12 of 12 |
 
 `walker_takes_kerbs_and_steep_slopes` holds it to most of this. It walks random courses of
 8% slopes and 5 cm steps (the blind policy did too), and the crossing's pavement meets the
 road in dropped kerbs.
 
-A 15 cm kerb still trips it, and not for want of reach. Its corrections to the swing hip and
+A 15 cm kerb used to trip it, and not for want of reach. Its corrections to the swing hip and
 knee were often pushing against their 0.3 rad limit, so they were given 0.5 rad and it was
 retrained on courses with steps up to 20 cm: steps of 8 to 12 cm up went from 9 to 11 of 12,
 but steps down and stopping broke, and 15 cm fell from 1 of 4 to none. Watching it fail
-shows why: its foot often lands just short of the kerb, and the next swing, which lifts the
+showed why: its foot often lands just short of the kerb, and the next swing, which lifts the
 toe to 15 cm only in mid-swing, as the captured walk does, reaches the edge still 3 to 11 cm
-up and catches the kerb's face. A person takes a kerb from close in with a different
-movement, the knee lifted high before the foot goes forward. A captured step up (CMU has
-people climbing stairs), blended in when the policy sees a step ahead, is the fix.
+up and catches the kerb's face. A person takes a kerb with a different movement, the knee
+lifted high before the foot goes forward.
+
+So it now has that movement, captured: CMU subject 83 walking up a few stairs (trials 27-29),
+the first step that lands a level up in each (12-13.5 cm), averaged into one step
+(`mocap_step_up`, written by `python/mocap.py --step-up`). Its swing hip comes up to 0.83 rad
+and its knee folds to 1.48 rad, against 0.6 and 1.1 walking. When the floor between the swing
+foot and where it will land rises above the floor it left (`robot::step_up_ahead`, looking a
+long stride ahead so the step is seen in time), the swing leg's targets are blended toward
+that step, in proportion to the rise, at half strength: in full, on top of the policy's own
+lifting, small steps fared worse. The same rule lifts the trailing foot, which has to clear
+the kerb's edge too. Over eight starting points of the stride, steps up of 15 cm went from 2
+to 8 of 8, and of 18 and 20 cm, which it never managed, to 6 of 8; steps down did not change,
+and uphill slopes, where the floor ahead rises too, went to 12 of 12. No retraining: the
+policy still corrects as before, on top.
 
 It lands heel first, steps evenly, and once knocked down goes limp, then gets up (below).
 To retrain: `python3 python/train_hopper.py imitate 2500000 0`, which starts from the

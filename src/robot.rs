@@ -1071,12 +1071,7 @@ const STANDING: [f64; 11] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.2, 0.0, 0
 /// toward standing still, so speed 0 stands and anything above it steps off.
 fn reference(phase: f64, speed: f64) -> ([f64; 11], f64) {
     use crate::mocap_walk::{CLIPS, Clip};
-    let at = |c: &Clip| -> [f64; 11] {
-        let x = phase.clamp(0.0, 1.0) * (c.step.len() - 1) as f64;
-        let (i, t) = (x as usize, x.fract());
-        let j = (i + 1).min(c.step.len() - 1);
-        std::array::from_fn(|k| c.step[i][k] + (c.step[j][k] - c.step[i][k]) * t)
-    };
+    let at = |c: &Clip| sample(&c.step, phase);
     let mix =
         |a: [f64; 11], b: [f64; 11], t: f64| std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
     let slowest = &CLIPS[0];
@@ -1095,6 +1090,27 @@ fn reference(phase: f64, speed: f64) -> ([f64; 11], f64) {
         mix(at(a), at(b), t),
         a.step_seconds + (b.step_seconds - a.step_seconds) * t,
     )
+}
+
+/// A captured step's angles `phase` of the way through it, between samples linearly.
+fn sample(step: &[[f64; 11]], phase: f64) -> [f64; 11] {
+    let x = phase.clamp(0.0, 1.0) * (step.len() - 1) as f64;
+    let (i, t) = (x as usize, x.fract());
+    let j = (i + 1).min(step.len() - 1);
+    std::array::from_fn(|k| step[i][k] + (step[j][k] - step[i][k]) * t)
+}
+
+/// How much of a step up the swing foot faces, as a fraction of the captured one
+/// (`mocap_step_up`): how far the floor rises between it and where it will land (0.9 m past
+/// the stance foot, a long stride, so a kerb is seen in time) above the floor it left.
+fn step_up_ahead(r: &Robot, frames: &[(Vec3, Quat)], stance: usize, swing: usize) -> f64 {
+    let from = frames[swing + 2].0.x;
+    let to = frames[stance + 2].0.x + 0.9;
+    let base = r.floor_height(from);
+    let top = (0..=20)
+        .map(|k| r.floor_height(from + (to - from) * k as f64 / 20.0))
+        .fold(f64::NEG_INFINITY, f64::max);
+    ((top - base) / crate::mocap_step_up::RISE).clamp(0.0, 1.0)
 }
 
 /// How far through its step the walker is, at its commanded speed's step length in time.
@@ -1152,6 +1168,16 @@ pub fn imitate(r: &mut Robot) {
         return imitate(r);
     }
     let mut refs = reference(phase + m.lead, pace(r)).0;
+    // A kerb ahead: the swing leg lifts as a person's stepping up a stair does, halfway (in
+    // full, on top of the policy, which already lifts the foot some for a step it sees, it
+    // overdid it: 8-12 cm steps up fared worse).
+    let up = 0.5 * step_up_ahead(r, &frames, stance, swing);
+    if up > 0.0 {
+        let stair = sample(&crate::mocap_step_up::STEP_UP, phase + m.lead);
+        for k in [4, 5, 6] {
+            refs[k] += (stair[k] - refs[k]) * up;
+        }
+    }
     // The policy's corrections, if any: torso, swing hip, knee, ankle, stance knee, ankle.
     for (k, a) in [0, 4, 5, 6, 2, 3].into_iter().zip(&r.adjust) {
         refs[k] += a;

@@ -1,11 +1,13 @@
 """Turns CMU motion-capture walks into the walker's reference gaits, src/mocap_walk.rs.
 
     python3 python/mocap.py 07.asf 07_04.amc 07_01.amc 07_12.amc > src/mocap_walk.rs
+    python3 python/mocap.py --step-up 83.asf 83_27.amc 83_28.amc 83_29.amc > src/mocap_step_up.rs
 
 The files come from the CMU Graphics Lab Motion Capture Database
 (http://mocap.cs.cmu.edu/subjects/07/), which may be copied, modified or
 redistributed without permission. Subject 07 walked slowly (trial 4), normally (trial 1)
 and briskly (trial 12): one person at three speeds, which the walker blends between.
+Subject 83 walked up a few stairs (trials 27-29): the step up, for kerbs.
 
 The walker moves in a plane, so the capture is reduced to the sagittal plane:
 forward kinematics gives every joint's 3D position, each limb is projected onto
@@ -129,8 +131,9 @@ def rest_foot(bones, children, plane):
     return np.arctan2(y, x)
 
 
-def clip(bones, children, amc):
-    """One averaged step of the walk in `amc`: (speed m/s, step seconds, rows of 11 angles)."""
+def prepare(bones, children, amc):
+    """The capture in `amc` as the walker sees it: frames, the walking direction, each side's
+    angles per frame (`angles`), and a function giving one side's heel strikes."""
     frames = [positions(bones, children, f) for f in read_amc(amc)]
     # Walking direction from the root's travel; capture is y-up.
     travel = frames[-1]["root"] - frames[0]["root"]
@@ -155,6 +158,24 @@ def clip(bones, children, amc):
                 hits.append(i)
         return hits
 
+    return frames, travel, left, right, strikes
+
+
+def resample(series, a, b):
+    t = np.linspace(a, b, SAMPLES, endpoint=False)
+    return np.array([np.interp(t, np.arange(len(series)), series[:, k])
+                     for k in range(series.shape[1])]).T
+
+
+def row(torso, stance, swing):
+    """One sample of a step table: torso, stance leg and swing leg, then the arms."""
+    return [torso, *stance[1:4], *swing[1:4], *stance[4:6], *swing[4:6]]
+
+
+def clip(bones, children, amc):
+    """One averaged step of the walk in `amc`: (speed m/s, step seconds, rows of 11 angles)."""
+    frames, travel, left, right, strikes = prepare(bones, children, amc)
+
     # One stride, right heel strike to the next (at least half a second apart), and the left
     # heel strike nearest its middle.
     r_hits, l_hits = strikes("r"), strikes("l")
@@ -162,11 +183,6 @@ def clip(bones, children, amc):
     r1 = next(i for i in r_hits if i - r0 > 60)
     l0 = min((i for i in l_hits if r0 < i < r1), key=lambda i: abs(i - (r0 + r1) / 2))
     print(f"// {amc}: right strikes {r_hits}, left {l_hits}; using {r0}..{l0}..{r1}", file=sys.stderr)
-
-    def resample(series, a, b):
-        t = np.linspace(a, b, SAMPLES, endpoint=False)
-        return np.array([np.interp(t, np.arange(len(series)), series[:, k])
-                         for k in range(series.shape[1])]).T
 
     # Step 1: right foot is stance, left swings; step 2: the other way round.
     stance = (resample(right, r0, l0) + resample(left, l0, r1)) / 2
@@ -181,11 +197,65 @@ def clip(bones, children, amc):
     arms = (stance[:, 4].mean() + swing[:, 4].mean()) / 2
     stance[:, 4] -= arms
     swing[:, 4] -= arms
-    rows = [[torso[k], *stance[k, 1:4], *swing[k, 1:4], *stance[k, 4:6], *swing[k, 4:6]] for k in range(SAMPLES)]
+    rows = [row(torso[k], stance[k], swing[k]) for k in range(SAMPLES)]
     return speed, step_seconds, rows
 
 
+def step_up(bones, children, amc):
+    """The first step in `amc` whose swing foot lands a level up (at least 10 cm higher than
+    it left): (rise m, step seconds, rows of 11 angles), as `clip`'s, torso and arms about
+    the step's own means."""
+    frames, _, left, right, strikes = prepare(bones, children, amc)
+    scale = 0.0254 / 0.45
+    hits = sorted([(i, "l") for i in strikes("l")] + [(i, "r") for i in strikes("r")])
+    for (i, stance), (j, swing) in zip(hits, hits[1:]):
+        if stance == swing:
+            continue
+        rise = (frames[j][swing + "tibia"][1] - frames[i][swing + "tibia"][1]) * scale
+        if rise > 0.10:
+            break
+    else:
+        raise ValueError(f"{amc}: no step up")
+    print(f"// {amc}: step up {rise:.3f} m, frames {i}..{j} ({stance} stance)", file=sys.stderr)
+    side = {"l": left, "r": right}
+    a, b = resample(side[stance], i, j), resample(side[swing], i, j)
+    torso = (a[:, 0] + b[:, 0]) / 2
+    torso -= torso.mean()
+    arms = (a[:, 4].mean() + b[:, 4].mean()) / 2
+    a[:, 4] -= arms
+    b[:, 4] -= arms
+    return rise, (j - i) / 120.0, [row(torso[k], a[k], b[k]) for k in range(SAMPLES)]
+
+
+def main_step_up():
+    """`--step-up subject.asf trial.amc ...`: src/mocap_step_up.rs, the first step up of each
+    trial, averaged."""
+    bones, children = read_asf(sys.argv[2])
+    steps = [step_up(bones, children, amc) for amc in sys.argv[3:]]
+    rise = np.mean([s[0] for s in steps])
+    seconds = np.mean([s[1] for s in steps])
+    rows = np.mean([s[2] for s in steps], axis=0)
+    names = " ".join(a.rsplit("/", 1)[-1].removesuffix(".amc") for a in sys.argv[3:])
+    print("//! A step up a stair from motion capture, written by python/mocap.py. Do not edit.")
+    print(f"//! CMU Graphics Lab Motion Capture Database, trials {names}: one person walking up")
+    print("//! stairs. The first step that lands a level up in each, averaged: from the stance foot's")
+    print(f"//! heel strike to the swing foot's, in {SAMPLES} samples, as `mocap_walk::Clip::step`.")
+    print("#![allow(clippy::approx_constant)] // measured angles, some near 1/π or log10(2) by chance")
+    print()
+    print("/// How high the captured step was (m), and how long the step took (s).")
+    print(f"pub const RISE: f64 = {rise:.4f};")
+    print(f"pub const STEP_SECONDS: f64 = {seconds:.4f};")
+    print()
+    print("/// Per sample, as `mocap_walk::Clip::step`.")
+    print(f"pub const STEP_UP: [[f64; 11]; {SAMPLES}] = [")
+    for r in rows:
+        print("    [" + ", ".join(f"{v:.4f}" for v in r) + "],")
+    print("];")
+
+
 def main():
+    if sys.argv[1] == "--step-up":
+        return main_step_up()
     bones, children = read_asf(sys.argv[1])
     clips = sorted(clip(bones, children, amc) for amc in sys.argv[2:])
     names = " ".join(a.rsplit("/", 1)[-1].removesuffix(".amc") for a in sys.argv[2:])
