@@ -679,3 +679,112 @@ fn swing_arms(r: &Robot, torque: &mut [f64]) {
         );
     }
 }
+
+/// The joints the 3D get-up policy moves (`env::Task::GetUp3d`): every motor, each leg's hip
+/// (sideways, twist, forward), knee, ankle and foot roll, then each arm's shoulder and elbow.
+pub const GETUP_JOINTS: [usize; 16] = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
+/// The range of target angles the policy picks from, per joint, in `GETUP_JOINTS` order.
+pub const GETUP_RANGE: [(f64, f64); 16] = {
+    const LEG: [(f64, f64); 6] = [
+        (-0.5, 0.5),
+        (-0.6, 0.6),
+        (-1.2, 1.8),
+        (-2.4, 0.0),
+        (-0.8, 0.8),
+        (-0.5, 0.5),
+    ];
+    const ARM: [(f64, f64); 2] = [(-2.5, 2.5), (0.0, 2.4)];
+    [
+        LEG[0], LEG[1], LEG[2], LEG[3], LEG[4], LEG[5], LEG[0], LEG[1], LEG[2], LEG[3], LEG[4],
+        LEG[5], ARM[0], ARM[1], ARM[0], ARM[1],
+    ]
+};
+
+/// Getting up: every joint a stiff spring-damper toward the target angle in `Robot::adjust`
+/// (in `GETUP_JOINTS` order), which a learned policy sets (`env::Task::GetUp3d`).
+pub fn get_up(r: &mut Robot) {
+    for (k, &joint) in GETUP_JOINTS.iter().enumerate() {
+        let want = r.adjust.get(k).copied().unwrap_or(r.q[joint]);
+        let kp = if joint >= ARMS[0] { 80.0 } else { 600.0 };
+        let torque = kp * (want - r.q[joint]) - 0.1 * kp * r.qd[joint];
+        r.ctrl[joint] = torque / r.links[joint].gear;
+    }
+}
+
+/// What the 3D get-up policy sees: which way is up, in the torso's own frame (lying on its
+/// back, front or side alike), the torso's rotation rate in that frame, hip height above the
+/// floor, the body's velocity, each joint's angle and rate, and how high each foot is. Rates
+/// scaled by 0.1.
+pub fn getup_obs(r: &Robot) -> Vec<f64> {
+    let frames = r.frames(&r.q);
+    let rot = frames[TORSO].1;
+    let up = rot.inverse() * Vec3::Y;
+    let spin = rot.inverse() * r.velocities_at(&frames)[TORSO].0 * 0.1;
+    let mut obs = vec![up.x, up.y, up.z, spin.x, spin.y, spin.z];
+    obs.push(r.q[1] - r.floor_height(r.q[0]));
+    obs.extend(r.qd[..3].iter().map(|v| 0.1 * v));
+    obs.extend(GETUP_JOINTS.iter().map(|&j| r.q[j]));
+    obs.extend(GETUP_JOINTS.iter().map(|&j| 0.1 * r.qd[j]));
+    obs.extend(LEGS.map(|leg| sole(r, &frames, leg + FOOT)));
+    obs
+}
+
+/// How upright the torso is: its up direction's height, 1 standing, 0 lying, -1 upside down.
+pub fn uprightness(r: &Robot) -> f64 {
+    (r.frames(&r.q)[TORSO].1 * Vec3::Y).y
+}
+
+/// Standing: hips up, torso upright, both feet on the floor.
+pub fn is_standing(r: &Robot) -> bool {
+    let frames = r.frames(&r.q);
+    r.q[1] - r.floor_height(r.q[0]) > 0.85
+        && uprightness(r) > 0.95
+        && LEGS.iter().all(|&leg| sole(r, &frames, leg + FOOT) < 0.01)
+}
+
+/// Poses of the 3D walker lying where a shove left it: 24 falls, shoved every way (eight
+/// directions, at random strengths and moments), each left to come to rest, but not those
+/// left lying right on their side. Get-up practice starts here.
+pub fn fallen_poses() -> &'static [Vec<f64>] {
+    static POSES: std::sync::OnceLock<Vec<Vec<f64>>> = std::sync::OnceLock::new();
+    POSES.get_or_init(|| {
+        let mut rng = crate::env::Rng::new(3);
+        let mut poses = Vec::new();
+        for k in 0.. {
+            if poses.len() == 24 || k == 96 {
+                break;
+            }
+            let angle = (k % 8) as f64 * std::f64::consts::FRAC_PI_4 + 0.3 * rng.uniform();
+            let strength = 750.0 + 250.0 * rng.uniform();
+            let at = 90 + (30.0 * (rng.uniform() + 1.0)) as usize;
+            let mut r = walker3d();
+            for frame in 0..480 {
+                if (at..at + 18).contains(&frame) {
+                    let torso = r.frames(&r.q)[TORSO];
+                    r.external = vec![crate::robot::Push {
+                        link: TORSO,
+                        at: torso.0 + torso.1 * Vec3::Y * 0.3,
+                        force: Vec3::new(angle.cos(), 0.0, angle.sin()) * strength,
+                    }];
+                } else {
+                    r.external.clear();
+                }
+                if r.q[1] < 0.6 {
+                    r.controller = Some(limp);
+                }
+                r.step(1.0 / 60.0, 16);
+            }
+            // Not right on its side: there the root's yaw, roll and pitch hinges lock (roll
+            // ±90°), and getting up from there would pass through it (see `GetUp3d`).
+            if r.q[1] < 0.6 && r.q[ROLL].abs() < 1.3 && r.q.iter().all(|v| v.is_finite()) {
+                poses.push(r.q);
+            }
+        }
+        poses
+    })
+}
+
+/// No effort anywhere.
+fn limp(r: &mut Robot) {
+    r.ctrl.iter_mut().for_each(|c| *c = 0.0);
+}

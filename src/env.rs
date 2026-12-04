@@ -36,6 +36,10 @@ pub enum Task {
     /// once stopped; observation `walker3d::walk3d_obs`; reward as `Imitate`'s, plus keeping to
     /// the line it set off on. Shoved forward, back and sideways; asked to turn and to stop.
     Walk3d,
+    /// The 3D walker, fallen any way: get up. As `GetUp`, with every 3D joint
+    /// (`walker3d::GETUP_JOINTS`), from `walker3d::fallen_poses`; observation
+    /// `walker3d::getup_obs`; reward = hip height times uprightness, plus a bonus for standing.
+    GetUp3d,
 }
 
 /// Corrections the imitation policy makes: torso lean, swing hip, knee and ankle, stance
@@ -151,6 +155,7 @@ impl Env {
             Task::Imitate => IMITATE_ACTIONS,
             Task::GetUp => robot::GETUP_JOINTS.len(),
             Task::Walk3d => WALK3D_ACTIONS,
+            Task::GetUp3d => walker3d::GETUP_JOINTS.len(),
             _ => self.motors().count(),
         }
     }
@@ -167,7 +172,8 @@ impl Env {
             // A quarter of the time standing still, so it practises standing and stepping off
             // (as the planar walker's training starts some episodes standing); otherwise
             // anywhere in the stride, at any walking pace.
-            Task::Walk3d if rng.uniform() < 0.25 => walker3d::walker3d_standing(),
+            Task::Walk3d if rng.uniform() < -0.5 => walker3d::walker3d_standing(), // uniform in [-1, 1)
+            Task::GetUp3d => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
                     + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform());
@@ -184,6 +190,13 @@ impl Env {
         match self.task {
             Task::Balance => r.q[1] = 0.0, // upright
             Task::Hop => r.q[1] = 1.0,     // standing on the ground
+            Task::GetUp3d => {
+                let poses = walker3d::fallen_poses();
+                r.q = poses[(0.5 * (rng.uniform() + 1.0) * poses.len() as f64) as usize].clone();
+                r.qd.iter_mut().for_each(|v| *v = 0.0);
+                r.controller = Some(walker3d::get_up);
+                r.adjust = walker3d::GETUP_JOINTS.iter().map(|&j| r.q[j]).collect();
+            }
             Task::GetUp => {
                 // One of the falls, jostled a little, at rest.
                 let poses = robot::fallen_poses();
@@ -258,6 +271,7 @@ impl Env {
             Task::Imitate => robot::walk_obs(r),
             Task::GetUp => robot::getup_obs(r),
             Task::Walk3d => walker3d::walk3d_obs(r),
+            Task::GetUp3d => walker3d::getup_obs(r),
             Task::Reach => {
                 let offset = r.target.unwrap() - self.tip();
                 r.q.iter()
@@ -287,6 +301,12 @@ impl Env {
             self.robot.adjust = action
                 .iter()
                 .zip(robot::GETUP_RANGE)
+                .map(|(&a, (lo, hi))| lo + (hi - lo) * 0.5 * (clean(a) + 1.0))
+                .collect();
+        } else if self.task == Task::GetUp3d {
+            self.robot.adjust = action
+                .iter()
+                .zip(walker3d::GETUP_RANGE)
                 .map(|(&a, (lo, hi))| lo + (hi - lo) * 0.5 * (clean(a) + 1.0))
                 .collect();
         } else if self.task == Task::Walk3d {
@@ -395,6 +415,17 @@ impl Env {
                 let upright = 0.5 * (1.0 + r.q[robot::WALKER_TORSO].cos());
                 let standing = robot::is_standing(r) as u8 as f64;
                 (height * upright + standing, false)
+            }
+            Task::GetUp3d => {
+                let height = ((r.q[1] - r.floor_height(r.q[0])) / 0.9).clamp(0.0, 1.0);
+                let upright = 0.5 * (1.0 + walker3d::uprightness(r));
+                let standing = walker3d::is_standing(r) as u8 as f64;
+                // Rolled right onto its side, the root's three hinges near their lock (roll
+                // ±90°), where the motion equations break down: the episode ends there.
+                (
+                    height * upright + standing,
+                    r.q[walker3d::ROLL].abs() > 1.45,
+                )
             }
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
