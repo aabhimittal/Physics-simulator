@@ -420,18 +420,45 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: it cannot stop or get up (knocked down, it goes limp). Standing is there
-(`walker3d::stand`), and from rest it holds, but asked to stop it falls within a second.
-Trained on stops for 0.9M steps, with or without a quarter of its episodes starting from
-standing, its best checkpoint stood 1.7 s after stopping; most did worse. Standing on one leg
-does not rescue it either, because of where it stops: at the footfall the planar walker would
-stop on, which at its slowest pace lands 36 cm out to the side (catching 0.4 m/s of sway) and
-58 cm ahead of the other, the body still moving 0.6 m/s. The centre of mass is then 12-23 cm
-from either foot, far past the 4.5 cm a foot can push back over, so there is no foot to make
-a closing step from, and standing on both, the trailing leg is dragged off the floor as the
-body carries on. People shorten and narrow their last steps as they slow, so the last one
-lands under them; that, in how the walk places its last steps, is the upgrade. Getting up
-depends on stopping.
+Limits: it cannot stop or get up (knocked down, it goes limp). Both were tried at length.
+
+**Stopping.** Standing is there (`walker3d::stand`), and from rest it holds, but asked to
+stop it falls within two seconds. It stops at the footfall the planar walker would stop on,
+which at its slowest pace lands 36 cm out to the side (catching 0.4 m/s of sway) and 58 cm
+ahead of the other, the body still moving 0.6 m/s: the centre of mass is then 12-23 cm from
+either foot, far past the 4.5 cm a foot can push back over, so there is no foot to make a
+closing step from, and standing on both, the trailing leg is dragged off the floor as the body
+carries on. What was tried:
+
+- Training on stops, a quarter of its episodes starting from standing, with a closing step
+  on one leg available once stopped: it stood 2.0 s after stopping at 0.3M steps, then 1.3 s
+  and 0.9 s, walking and turning worse each time. (Earlier runs started 62.5% of episodes
+  standing, through a misread of `Rng::uniform`'s range, since fixed; they did no better.)
+- Placing the last step by hand at the capture point, forward and sideways, from 0.3 to 1.2
+  m/s, then stopping as it lands: it fell within 0.4 to 1.1 s every way. The aimed step lands
+  short, or wide of a capture point that moves through the step, and the walking policy,
+  which corrects every step, never practised such a step.
+
+People shorten and narrow their last steps as they slow. Here that would mean a slow walk
+that sways less to begin with, then training the policy on stops from it.
+
+**Getting up.** `env::Task::GetUp3d` is the planar get-up turned 3D: a target for each of its
+16 motors, from 24 falls made by shoving it every way while walking. Its falls end any way up
+(6 face up, 9 face down, 9 on a side), so it sees which way is up in the torso's own frame.
+Two findings:
+
+- The root's yaw, roll and pitch hinges lock at roll ±90°, lying right on its side, where
+  the motion equations break down: random flailing blew the simulation up 2 times in 300,
+  and training crashed twice. Falls right on their side are left out, and an episode ends past
+  roll 1.45 rad or when the root spins past 25 rad/s, which keeps training running, but a
+  get-up from right on its side is not covered. A free-floating root (a quaternion) is the
+  real fix.
+- Trained 4.4M steps (about 3.5 hours here), it gets up partway in most falls and meets the
+  standing test in up to 11 of 24, but stays up in none: it arrives still sliding at 0.7-1.1
+  m/s. Handing over to `stand` once up does not catch it either. Paying more for being still
+  once up did not help in 0.8M steps; in a third of the falls it never gets up at all. The planar
+  get-up took 4M steps for a simpler problem; this needs far longer training, or practice
+  starting from poses near standing.
 
 ## Car
 
