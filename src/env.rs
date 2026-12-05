@@ -37,9 +37,10 @@ pub enum Task {
     /// the line it set off on. Shoved forward, back and sideways; asked to turn and to stop.
     Walk3d,
     /// The 3D walker, fallen any way: get up. As `GetUp`, with every 3D joint
-    /// (`walker3d::GETUP_JOINTS`), from `walker3d::fallen_poses`; observation
-    /// `walker3d::getup_obs`; reward = hip height times uprightness, doubled when still, plus
-    /// a bonus for standing.
+    /// (`walker3d::GETUP_JOINTS`), half the time from `walker3d::fallen_poses`, otherwise
+    /// crouched (`walker3d::crouch`) or standing but jostled; observation
+    /// `walker3d::getup_obs`; reward = hip height times uprightness (doubled when still and
+    /// nearly up), plus a bonus for standing.
     GetUp3d,
 }
 
@@ -177,7 +178,7 @@ impl Env {
             Task::GetUp3d => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
-                    + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform());
+                    + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform()).powi(2);
                 walker3d::walker3d_in_stride(pace, 0.5 + 0.5 * rng.uniform())
             }
         };
@@ -192,9 +193,28 @@ impl Env {
             Task::Balance => r.q[1] = 0.0, // upright
             Task::Hop => r.q[1] = 1.0,     // standing on the ground
             Task::GetUp3d => {
-                let poses = walker3d::fallen_poses();
-                r.q = poses[(0.5 * (rng.uniform() + 1.0) * poses.len() as f64) as usize].clone();
-                r.qd.iter_mut().for_each(|v| *v = 0.0);
+                // Half the time from a fall; a quarter crouched (a deep squat or less, leaning
+                // over the feet) and a quarter standing but jostled, leaning and moving: the
+                // last part of getting up, and staying up, which from falls alone it reached
+                // too rarely to learn.
+                let start = rng.uniform();
+                if start < 0.0 {
+                    let poses = walker3d::fallen_poses();
+                    r.q =
+                        poses[(0.5 * (rng.uniform() + 1.0) * poses.len() as f64) as usize].clone();
+                    r.qd.iter_mut().for_each(|v| *v = 0.0);
+                } else if start < 0.5 {
+                    let depth = 0.65 + 0.35 * rng.uniform();
+                    walker3d::crouch(&mut r, depth, -0.45 + 0.25 * rng.uniform());
+                    r.q[walker3d::ROLL] = 0.1 * rng.uniform();
+                    r.qd[0] = 0.3 * rng.uniform();
+                    r.qd[2] = 0.3 * rng.uniform();
+                } else {
+                    r.q[walker3d::ROLL] = 0.15 * rng.uniform();
+                    r.q[walker3d::TORSO] = 0.25 * rng.uniform();
+                    r.qd[0] = 0.6 * rng.uniform();
+                    r.qd[2] = 0.6 * rng.uniform();
+                }
                 r.controller = Some(walker3d::get_up);
                 r.adjust = walker3d::GETUP_JOINTS.iter().map(|&j| r.q[j]).collect();
             }
@@ -325,13 +345,15 @@ impl Env {
             let next = heading + (goal - heading).clamp(-rate * Self::DT, rate * Self::DT);
             walker3d::steer(&mut self.robot, next);
             // A new pace about every three seconds, ramped to at 0.8 m/s²; a quarter of the time
-            // a stop (`walker3d::stand`, which the policy corrects).
+            // a stop (`walker3d::stand`). Walking paces favour the slow (half below 0.9 m/s),
+            // which it drifted sideways at, from a draw of their own: drawn from the one that
+            // chose not to stop, they could only be 0.85 m/s or more.
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 {
-                let u = self.rng.uniform();
+                let (u, v) = (self.rng.uniform(), self.rng.uniform());
                 self.pace = if u < -0.5 {
                     0.0
                 } else {
-                    WALKING_PACE.0 + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * u)
+                    WALKING_PACE.0 + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * v).powi(2)
                 };
             }
             let change = self.pace - self.robot.command;
@@ -421,19 +443,21 @@ impl Env {
                 let height = ((r.q[1] - r.floor_height(r.q[0])) / 0.9).clamp(0.0, 1.0);
                 let upright = 0.5 * (1.0 + walker3d::uprightness(r));
                 let standing = walker3d::is_standing(r) as u8 as f64;
-                // Rolled toward its side, the root's three hinges near their lock (roll
-                // ±90°), where the motion equations break down, or spinning so fast that they
-                // are about to: the episode ends there, before the numbers blow up. (Only the
-                // root's spin: the light feet flick faster than that harmlessly.)
-                let breaking = r.q[walker3d::ROLL].abs() > 1.45
-                    || r.qd[walker3d::YAW..=walker3d::TORSO]
-                        .iter()
-                        .any(|v| v.abs() > 25.0)
+                // A safety net: the root is kept clear of its hinges' lock
+                // (`walker3d::keep_clear_of_lock`), but should it spin wildly or the numbers
+                // break, the episode ends. (Only the root's spin: the light feet flick fast.)
+                let breaking = r.qd[walker3d::YAW..=walker3d::TORSO]
+                    .iter()
+                    .any(|v| v.abs() > 25.0)
                     || r.qd.iter().any(|v| !v.is_finite());
-                // Up, it is paid twice as much for being still: passing through standing at speed
-                // left it moving too fast to stay up, and the bonus alone did not teach it to stop.
+                // Nearly up, it is paid twice as much for being still: passing through standing
+                // at speed left it moving too fast to stay up, and the bonus alone did not teach
+                // it to stop. Only nearly up: paid for stillness lying down too, it learned to
+                // lie still rather than try to get up.
+                let up = height * upright;
                 let still = (-4.0 * (r.qd[0].powi(2) + r.qd[2].powi(2))).exp();
-                (height * upright * (1.0 + still) + standing, breaking)
+                let still = if up > 0.7 { still } else { 0.0 };
+                (up * (1.0 + still) + standing, breaking)
             }
             Task::Walk3d => {
                 let planar = r.shadow.as_ref().unwrap();
