@@ -778,3 +778,81 @@ fn walker_in_3d_walks_and_catches_itself_sideways() {
         "survived only {survived} of 16 sideways shoves"
     );
 }
+
+#[test]
+fn the_3d_root_changes_chart_without_moving() {
+    // The root's three hinges can be turned the other way round (`walker3d::set_chart`) to
+    // keep clear of their lock: the same pose and motion, every link where it was, going the
+    // way it was; and back again, the same angles.
+    use physics_simulator::walker3d;
+    let mut r = walker3d::walker3d();
+    for _ in 0..90 {
+        r.step(DT, 16);
+    }
+    r.qd[walker3d::YAW] += 0.7; // some spin about every axis
+    r.qd[walker3d::ROLL] -= 0.4;
+    let (q, frames) = (r.q.clone(), r.frames(&r.q));
+    let spin = r.velocities_at(&frames);
+    walker3d::set_chart(&mut r, 1);
+    assert_eq!(walker3d::chart(&r), 1);
+    let (frames2, spin2) = (r.frames(&r.q), r.velocities_at(&r.frames(&r.q)));
+    for (i, ((a, b), (va, vb))) in frames
+        .iter()
+        .zip(&frames2)
+        .zip(spin.iter().zip(&spin2))
+        .enumerate()
+    {
+        if i < walker3d::TORSO {
+            continue; // the massless links between the root's hinges
+        }
+        assert!(
+            a.0.distance(b.0) < 1e-9,
+            "link {i} moved {}",
+            a.0.distance(b.0)
+        );
+        let turned = a.1.angle_between(b.1);
+        assert!(turned < 1e-6, "link {i} turned {turned}");
+        assert!(
+            va.0.distance(vb.0) < 1e-9 && va.1.distance(vb.1) < 1e-9,
+            "link {i} speed"
+        );
+    }
+    walker3d::set_chart(&mut r, 0);
+    for (a, b) in q.iter().zip(&r.q) {
+        assert!((a - b).abs() < 1e-9, "angles {a} and {b}");
+    }
+}
+
+#[test]
+fn the_3d_walker_falls_onto_its_side_without_the_numbers_breaking() {
+    // Shoved hard sideways it falls right onto its side, where the root's yaw, roll and pitch
+    // hinges lock (roll 90°): limp, it changes chart there (`walker3d::keep_clear_of_lock`),
+    // and comes to rest with every number finite.
+    use physics_simulator::walker3d::{self, TORSO};
+    for force in [700.0, -700.0, 1000.0, -1000.0] {
+        let mut r = walker3d::walker3d();
+        let mut most_rolled: f64 = 0.0;
+        for frame in 0..(8.0 / DT) as usize {
+            r.external = if (120..140).contains(&frame) {
+                let torso = r.frames(&r.q)[TORSO];
+                vec![robot::Push {
+                    link: TORSO,
+                    at: torso.0 + torso.1 * Vec3::Y * 0.3,
+                    force: Vec3::Z * force,
+                }]
+            } else {
+                vec![]
+            };
+            r.step(DT, 16);
+            assert!(
+                r.q.iter().chain(&r.qd).all(|v| v.is_finite()),
+                "numbers broke"
+            );
+            // How near lying right on its side: the torso's sideways axis, upright.
+            let side = (r.frames(&r.q)[TORSO].1 * Vec3::Z).y.abs();
+            most_rolled = most_rolled.max(side);
+        }
+        println!("shoved {force} N: most nearly on its side {most_rolled:.2}");
+        assert!(r.q[1] < 0.6, "never fell");
+    }
+}

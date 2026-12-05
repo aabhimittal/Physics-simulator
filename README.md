@@ -449,10 +449,14 @@ Two findings:
 
 - The root's yaw, roll and pitch hinges lock at roll ±90°, lying right on its side, where
   the motion equations break down: random flailing blew the simulation up 2 times in 300,
-  and training crashed twice. Falls right on their side are left out, and an episode ends past
-  roll 1.45 rad or when the root spins past 25 rad/s, which keeps training running, but a
-  get-up from right on its side is not covered. A free-floating root (a quaternion) is the
-  real fix.
+  and training crashed twice. Any chain of three hinges locks somewhere, so the root now
+  switches between two (`walker3d::keep_clear_of_lock`): yaw, roll, pitch as it walks, which
+  locks lying on a side, and yaw, pitch, roll, which locks lying face up or down. No pose is
+  near both, so once the middle hinge passes 1.2 rad it is re-expressed in the other chain
+  (`walker3d::set_chart`): the same pose and motion, the hinges turned the other way round.
+  Falls right onto a side now come to rest with every number finite
+  (`the_3d_walker_falls_onto_its_side_without_the_numbers_breaking`), the falls it practises
+  from include them (12 of 24), and random flailing hit the safety net once in 300 episodes.
 - Trained 4.4M steps (about 3.5 hours here), it gets up partway in most falls and meets the
   standing test in up to 11 of 24, but stays up in none: it arrives still sliding at 0.7-1.1
   m/s. Handing over to `stand` once up does not catch it either. Paying more for being still

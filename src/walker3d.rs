@@ -219,10 +219,9 @@ pub const SIDEWAYS_REACH: f64 = 0.3;
 /// The 3D walker under the walking policy for 3D (`env::walk3d_policy`, `env::Task::Walk3d`),
 /// asked once a frame as it was trained; knocked down, it goes limp.
 pub fn mimic3d(r: &mut Robot) {
-    let down = r.q[1] - r.floor_height(r.q[0]) < 0.6 || r.q[ROLL].cos() * r.q[TORSO].cos() < 0.5;
+    let down = r.q[1] - r.floor_height(r.q[0]) < 0.6 || uprightness(r) < 0.5;
     if down {
-        r.ctrl.iter_mut().for_each(|c| *c = 0.0);
-        return;
+        return limp(r);
     }
     let frame_start = ((r.time * 60.0).round() - r.time * 60.0).abs() < 1e-6;
     if frame_start || r.adjust.len() != crate::env::WALK3D_ACTIONS {
@@ -680,6 +679,44 @@ fn swing_arms(r: &Robot, torque: &mut [f64]) {
     }
 }
 
+/// Which way round the root's three hinges turn: yaw then roll then pitch (as the walker
+/// walks), or yaw then pitch then roll. Any such chain of three locks somewhere, where its
+/// middle hinge is at ±90° and the other two line up: the first lying right on its side, the
+/// second lying face up or down. No pose is near both, so a body that may lie any way
+/// (fallen, getting up) is kept in whichever is far from its lock (`keep_clear_of_lock`).
+const CHARTS: [[Vec3; 3]; 2] = [[Vec3::Y, Vec3::X, Vec3::Z], [Vec3::Y, Vec3::Z, Vec3::X]];
+
+/// Re-expresses the root in chart `chart` (`CHARTS`): the same pose and motion, the hinges
+/// turned the other way round. The torso's frame, and so every limb, is unchanged.
+pub fn set_chart(r: &mut Robot, chart: usize) {
+    let frames = r.frames(&r.q);
+    let (rot, spin) = (frames[TORSO].1, r.velocities_at(&frames)[TORSO].0);
+    let order = [glam::EulerRot::YXZ, glam::EulerRot::YZX][chart];
+    let (a, b, c) = rot.to_euler(order);
+    for (k, axis) in CHARTS[chart].into_iter().enumerate() {
+        r.links[YAW + k].axis = axis;
+    }
+    r.q[YAW..=TORSO].copy_from_slice(&[a, b, c]);
+    // The hinges' rates that give the same spin: their axes, in the world, as columns.
+    let frames = r.frames(&r.q);
+    let columns: [Vec3; 3] = std::array::from_fn(|k| frames[YAW + k].1 * r.links[YAW + k].axis);
+    let rates = glam::DMat3::from_cols(columns[0], columns[1], columns[2]).inverse() * spin;
+    r.qd[YAW..=TORSO].copy_from_slice(&rates.to_array());
+}
+
+/// The chart the root is in (`CHARTS`).
+pub fn chart(r: &Robot) -> usize {
+    (r.links[ROLL].axis != Vec3::X) as usize
+}
+
+/// Keeps a body that may lie any way clear of its root's lock: switches chart once the
+/// middle hinge passes 1.2 rad (the other's middle is then at most 0.37 rad).
+pub fn keep_clear_of_lock(r: &mut Robot) {
+    if r.q[ROLL].abs() > 1.2 {
+        set_chart(r, 1 - chart(r));
+    }
+}
+
 /// The joints the 3D get-up policy moves (`env::Task::GetUp3d`): every motor, each leg's hip
 /// (sideways, twist, forward), knee, ankle and foot roll, then each arm's shoulder and elbow.
 pub const GETUP_JOINTS: [usize; 16] = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21];
@@ -701,8 +738,10 @@ pub const GETUP_RANGE: [(f64, f64); 16] = {
 };
 
 /// Getting up: every joint a stiff spring-damper toward the target angle in `Robot::adjust`
-/// (in `GETUP_JOINTS` order), which a learned policy sets (`env::Task::GetUp3d`).
+/// (in `GETUP_JOINTS` order), which a learned policy sets (`env::Task::GetUp3d`); the root
+/// kept clear of its lock.
 pub fn get_up(r: &mut Robot) {
+    keep_clear_of_lock(r);
     for (k, &joint) in GETUP_JOINTS.iter().enumerate() {
         let want = r.adjust.get(k).copied().unwrap_or(r.q[joint]);
         let kp = if joint >= ARMS[0] { 80.0 } else { 600.0 };
@@ -743,8 +782,8 @@ pub fn is_standing(r: &Robot) -> bool {
 }
 
 /// Poses of the 3D walker lying where a shove left it: 24 falls, shoved every way (eight
-/// directions, at random strengths and moments), each left to come to rest, but not those
-/// left lying right on their side. Get-up practice starts here.
+/// directions, at random strengths and moments), each left to come to rest. Get-up practice
+/// starts here.
 pub fn fallen_poses() -> &'static [Vec<f64>] {
     static POSES: std::sync::OnceLock<Vec<Vec<f64>>> = std::sync::OnceLock::new();
     POSES.get_or_init(|| {
@@ -774,9 +813,9 @@ pub fn fallen_poses() -> &'static [Vec<f64>] {
                 }
                 r.step(1.0 / 60.0, 16);
             }
-            // Not right on its side: there the root's yaw, roll and pitch hinges lock (roll
-            // ±90°), and getting up from there would pass through it (see `GetUp3d`).
-            if r.q[1] < 0.6 && r.q[ROLL].abs() < 1.3 && r.q.iter().all(|v| v.is_finite()) {
+            // Stored in the walking chart, as every 3D walker starts in it.
+            set_chart(&mut r, 0);
+            if r.q[1] < 0.6 && r.q.iter().all(|v| v.is_finite()) {
                 poses.push(r.q);
             }
         }
@@ -786,5 +825,6 @@ pub fn fallen_poses() -> &'static [Vec<f64>] {
 
 /// No effort anywhere.
 fn limp(r: &mut Robot) {
+    keep_clear_of_lock(r);
     r.ctrl.iter_mut().for_each(|c| *c = 0.0);
 }
