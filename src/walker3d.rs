@@ -846,3 +846,57 @@ fn limp(r: &mut Robot) {
     keep_clear_of_lock(r);
     r.ctrl.iter_mut().for_each(|c| *c = 0.0);
 }
+
+/// Human get-ups from motion capture as the 3D walker's joint angles, 60 frames a second
+/// (`python/mocap.py --getup3d`: CMU subject 140 getting up from face down, on a side and on
+/// the back, two each), each ending standing.
+pub fn getup_clips() -> &'static [Vec<[f64; 22]>] {
+    static CLIPS: std::sync::OnceLock<Vec<Vec<[f64; 22]>>> = std::sync::OnceLock::new();
+    CLIPS.get_or_init(|| {
+        let raw: Vec<f64> = include_bytes!("mocap_getup3d.bin")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b) as f64)
+            .collect();
+        let mut at = 1;
+        (0..raw[0] as usize)
+            .map(|_| {
+                let frames = raw[at] as usize;
+                at += 1;
+                let clip = raw[at..at + 22 * frames]
+                    .chunks(22)
+                    .map(|f| std::array::from_fn(|k| f[k]))
+                    .collect();
+                at += 22 * frames;
+                clip
+            })
+            .collect()
+    })
+}
+
+/// Frame `k` of a get-up clip, the last once past its end.
+pub fn clip_frame(clip: &[[f64; 22]], k: usize) -> [f64; 22] {
+    clip[k.min(clip.len() - 1)]
+}
+
+/// How far the body's lowest point is above the floor (negative: through it).
+pub fn lowest(r: &Robot) -> f64 {
+    let frames = r.frames(&r.q);
+    let mut low = f64::INFINITY;
+    for (l, (o, rot)) in r.links.iter().zip(&frames) {
+        if l.mass == 0.0 {
+            continue;
+        }
+        for k in 0..8 {
+            let sign = Vec3::new(
+                [-1.0, 1.0][k & 1],
+                [-1.0, 1.0][(k >> 1) & 1],
+                [-1.0, 1.0][k >> 2],
+            );
+            let p = *o + *rot * (l.com + l.half * sign);
+            low = low.min(p.y - r.floor_height(p.x));
+        }
+    }
+    low
+}

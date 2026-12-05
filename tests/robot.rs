@@ -856,3 +856,23 @@ fn the_3d_walker_falls_onto_its_side_without_the_numbers_breaking() {
         assert!(r.q[1] < 0.6, "never fell");
     }
 }
+
+#[test]
+fn captured_get_ups_start_lying_and_end_standing() {
+    // The human get-ups retargeted to the 3D walker (`walker3d::getup_clips`, from CMU subject
+    // 140: face down, on a side, on the back) begin with the hips near the floor and end on
+    // its feet, standing straight.
+    use physics_simulator::walker3d;
+    let clips = walker3d::getup_clips();
+    assert_eq!(clips.len(), 6);
+    let mut r = walker3d::walker3d_standing();
+    for (c, clip) in clips.iter().enumerate() {
+        assert!(
+            clip[0][1] < 0.3,
+            "clip {c} starts with its hips {:.2} m up",
+            clip[0][1]
+        );
+        r.q[..22].copy_from_slice(clip.last().unwrap());
+        assert!(walker3d::is_standing(&r), "clip {c} does not end standing");
+    }
+}
