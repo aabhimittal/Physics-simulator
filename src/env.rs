@@ -178,7 +178,7 @@ impl Env {
             Task::GetUp3d => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
-                    + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform());
+                    + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform()).powi(2);
                 walker3d::walker3d_in_stride(pace, 0.5 + 0.5 * rng.uniform())
             }
         };
@@ -337,13 +337,15 @@ impl Env {
             let next = heading + (goal - heading).clamp(-rate * Self::DT, rate * Self::DT);
             walker3d::steer(&mut self.robot, next);
             // A new pace about every three seconds, ramped to at 0.8 m/s²; a quarter of the time
-            // a stop (`walker3d::stand`, which the policy corrects).
+            // a stop (`walker3d::stand`). Walking paces favour the slow (half below 0.9 m/s),
+            // which it drifted sideways at, from a draw of their own: drawn from the one that
+            // chose not to stop, they could only be 0.85 m/s or more.
             if self.rng.uniform() > 1.0 - 1.0 / 90.0 {
-                let u = self.rng.uniform();
+                let (u, v) = (self.rng.uniform(), self.rng.uniform());
                 self.pace = if u < -0.5 {
                     0.0
                 } else {
-                    WALKING_PACE.0 + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * u)
+                    WALKING_PACE.0 + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * v).powi(2)
                 };
             }
             let change = self.pace - self.robot.command;
