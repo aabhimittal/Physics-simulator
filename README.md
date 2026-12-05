@@ -420,7 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: it cannot stop or get up (knocked down, it goes limp). Both were tried at length.
+Limits: it cannot stop, and it can get up only from a crouch (knocked flat, it goes limp).
+Both were tried at length.
 
 **Stopping.** Standing is there (`walker3d::stand`), and from rest it holds, but asked to
 stop it falls within two seconds. It stops at the footfall the planar walker would stop on,
@@ -485,8 +486,33 @@ Two findings:
 
 The planar get-up took 4M steps for a simpler problem (10 motors, in the plane). Balancing
 16 motors in 3D, from any way up, is a much larger search for this machine's training (about
-a million steps an hour); it likely needs tens of millions of steps, or a motion to imitate (a
-captured get-up, as `mimic_walk` imitates a captured walk) rather than discovering one.
+a million steps an hour), so two further pieces were built:
+
+- **A captured get-up to imitate.** `python/mocap.py --getup3d` retargets six get-ups from
+  CMU subject 140 (face down, on a side, on the back, two each) to the 3D walker's joints
+  (`walker3d::getup_clips`, each ending standing), and `env::Task::GetUp3dMimic` imitates them
+  the DeepMimic way: episodes start at random points of a random capture, the policy sees the
+  pose 0.1 s ahead and is paid for matching the joints, the torso's tilt and the hips'
+  height, and an episode ends once the hips drop 35 cm below the capture's. Trained 2M steps,
+  started at the beginning of each capture it follows 35-61% of it and stands in none: it
+  fails where the person pushes up off the floor onto their feet.
+- **Rising from a crouch** (`walker3d::begin_rise`). Driving the joints smoothly to standing
+  rises to full height and then topples backward: the knees straightening push the hips back
+  behind the feet. Rising under `stand`'s balance instead (the ankles keeping the weight over
+  the feet, the hips the torso upright, each ankle its own foot flat) while the knees
+  straighten over 1.5 s, then handing over to the walker's standing, it stands from every
+  crouch 0.4 to 0.8 deep, facing any way, at up to 0.1 m/s
+  (`the_3d_walker_rises_from_a_crouch_and_stands`). Not from everything: in a grid of 96
+  crouches, also with feet staggered, the pelvis tilted or the deepest squat leaning far
+  forward, 61 stood. Making the knees straighten unevenly to level a tilted pelvis rescued
+  some and lost others (59). It also needs the walker's usual 16 physics steps a frame; at 8
+  it falls.
+
+Together: started 70% of the way through each capture, already crouching, the imitation
+policy hands over to the rise within a few frames and 4 of the 6 stand, the first 3D stands
+here from anything but standing. From the floor, none: the policy never gets both feet down
+with the torso upright. Getting from lying to a crouch is what remains, the part the planar
+get-up also found hardest.
 
 ## Car
 

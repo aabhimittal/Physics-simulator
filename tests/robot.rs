@@ -876,3 +876,26 @@ fn captured_get_ups_start_lying_and_end_standing() {
         assert!(walker3d::is_standing(&r), "clip {c} does not end standing");
     }
 }
+
+#[test]
+fn the_3d_walker_rises_from_a_crouch_and_stands() {
+    // From a crouch, shallow to deep, feet flat and the body nearly still, facing any way,
+    // `walker3d::begin_rise` brings it up and hands it to the walker's standing balance.
+    use physics_simulator::walker3d;
+    for depth in [0.4, 0.6, 0.8] {
+        for (lean, facing) in [(-0.6, 0.0), (-0.4, -2.0)] {
+            let mut r = walker3d::walker3d_standing();
+            walker3d::crouch(&mut r, depth, lean);
+            r.q[3] = facing;
+            walker3d::begin_rise(&mut r);
+            for _ in 0..360 {
+                r.step(DT, 16);
+            }
+            assert!(
+                walker3d::is_standing(&r),
+                "fell rising from depth {depth}, lean {lean}: hips {:.2} m up",
+                r.q[1]
+            );
+        }
+    }
+}

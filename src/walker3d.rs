@@ -900,3 +900,57 @@ pub fn lowest(r: &Robot) -> f64 {
     }
     low
 }
+
+/// How long standing up from a crouch takes (`rise`), in seconds.
+const RISE_TIME: f64 = 1.5;
+
+/// Starts standing up from a crouch, both feet flat on the floor (`rise`), facing the way the
+/// body faces now.
+pub fn begin_rise(r: &mut Robot) {
+    set_chart(r, 0);
+    let knee = (r.q[LEGS[0] + KNEE] + r.q[LEGS[1] + KNEE]) / 2.0;
+    r.adjust = vec![r.time, r.q[TORSO], knee];
+    steer(r, r.q[YAW]);
+    r.controller = Some(rise);
+}
+
+/// Standing up from a crouch: `stand`'s balance throughout (the ankles keep the weight over
+/// the feet, the hips the body level and over the middle of them), while the hips bring the
+/// torso upright and the knees straighten, smoothly, over `RISE_TIME`. Each ankle holds its
+/// own foot flat, so feet set one ahead of the other rise as well as feet side by side. Up,
+/// it stands as the walker stands when it stops (`drive3d`), which also holds the legs'
+/// scissor when the feet are apart; left free, the front foot slowly slides into the splits.
+/// (Without the balance, the knees straightening push the hips back and it topples backward.)
+fn rise(r: &mut Robot) {
+    if uprightness(r) < 0.5 {
+        r.controller = Some(limp); // knocked over: as `mimic3d` does
+        return limp(r);
+    }
+    let (start, pitch, knee) = (r.adjust[0], r.adjust[1], r.adjust[2]);
+    let t = ((r.time - start) / RISE_TIME).min(1.0);
+    if t == 1.0 {
+        let standing = walker3d_standing();
+        (r.memory, r.shadow, r.command) = (standing.memory, standing.shadow, 0.0);
+        r.adjust.clear();
+        settle(r);
+        r.controller = Some(drive3d);
+        return drive3d(r);
+    }
+    let s = 0.5 - 0.5 * (std::f64::consts::PI * t).cos();
+    r.held = r.q.clone();
+    for leg in LEGS {
+        r.held[leg + KNEE] = knee + (-0.05 - knee) * s;
+        r.held[leg + ANKLE] = -(r.q[TORSO] + r.q[leg + THIGH] + r.q[leg + KNEE]);
+    }
+    let frames = r.frames(&r.q);
+    let mut torque = vec![0.0; r.q.len()];
+    stand(r, &frames, None, &mut torque);
+    let pd = |a: f64, rate: f64, want: f64, kp: f64| kp * (want - a) - 0.1 * kp * rate;
+    for leg in LEGS {
+        torque[leg + THIGH] = -0.5 * pd(r.q[TORSO], r.qd[TORSO], pitch * (1.0 - s), 600.0);
+        torque[leg + KNEE] = pd(r.q[leg + KNEE], r.qd[leg + KNEE], r.held[leg + KNEE], 600.0);
+    }
+    for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
+        r.ctrl[i] = t / r.links[i].gear;
+    }
+}
