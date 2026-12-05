@@ -439,8 +439,21 @@ carries on. What was tried:
   short, or wide of a capture point that moves through the step, and the walking policy,
   which corrects every step, never practised such a step.
 
-People shorten and narrow their last steps as they slow. Here that would mean a slow walk
-that sways less to begin with, then training the policy on stops from it.
+- Making the slow walk itself sound first. Held at 0.6 m/s, the slowest it walks before
+  stopping, the shipped policy drifted sideways (1.1 m in 3 s) and fell within 8 s: it had
+  hardly practised walking slowly, as its training's new paces came from the same random
+  draw as the choice to stop and so were never below 0.85 m/s (now fixed: half are below 0.9).
+  A step there lasts about 0.7 s, long enough for the sideways tip to grow tenfold, so the
+  stance ankle now also pushes back against sideways speed (up to 3 cm of the foot), as on
+  one leg; held at 0.6 m/s the shipped policy then walks 14 s, and nothing else got worse.
+  Foot placement at the capture point instead of SIMBICON's rule made it worse, the policy
+  having learned against the old rule. Retrained on slow paces and stops with both, for up
+  to 1.2M steps: it still fell at 0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
+
+Each change to the walk below the policy, and each retraining, has moved the numbers a
+little and none past falling. The next step is likely a slow gait designed for itself (shorter,
+quicker, narrower steps, as people take) rather than the captured walk slowed and blended
+toward standing, before training stops again.
 
 **Getting up.** `env::Task::GetUp3d` is the planar get-up turned 3D: a target for each of its
 16 motors, from 24 falls made by shoving it every way while walking. Its falls end any way up
@@ -460,9 +473,17 @@ Two findings:
 - Trained 4.4M steps (about 3.5 hours here), it gets up partway in most falls and meets the
   standing test in up to 11 of 24, but stays up in none: it arrives still sliding at 0.7-1.1
   m/s. Handing over to `stand` once up does not catch it either. Paying more for being still
-  once up did not help in 0.8M steps; in a third of the falls it never gets up at all. The planar
-  get-up took 4M steps for a simpler problem; this needs far longer training, or practice
-  starting from poses near standing.
+  once up did not help in 0.8M steps; in a third of the falls it never gets up at all.
+- Paid for stillness at any height, it learned to lie still in 18 of 24 falls (5.0M steps):
+  lying still paid more than a risky attempt. Paid for it only nearly up, and starting a
+  quarter of its episodes crouched and a quarter standing but jostled, to practise the last
+  part, it still lay still in about half the falls at 5.0M steps, got up partway in the rest,
+  and stood up from none; started standing, it did not stay standing either.
+
+The planar get-up took 4M steps for a simpler problem (10 motors, in the plane). Balancing
+16 motors in 3D, from any way up, is a much larger search for this machine's training (about
+a million steps an hour); it likely needs tens of millions of steps, or a motion to imitate (a
+captured get-up, as `mimic_walk` imitates a captured walk) rather than discovering one.
 
 ## Car
 
