@@ -108,3 +108,26 @@ fn trained_policy_hops_the_full_ten_seconds_from_a_hundred_starts() {
         distances[0], distances[50], distances[99]
     );
 }
+
+#[test]
+fn getting_up_in_3d_starts_fallen_and_survives_random_flailing() {
+    // Every episode starts from one of the 3D falls, lying down, none of them right on its
+    // side; flailing at random never breaks the simulation, as rolling onto its side, where
+    // the root's hinges lock, ends the episode first.
+    let mut env = Env::new(Task::GetUp3d);
+    let mut rng = physics_simulator::env::Rng::new(7);
+    for episode in 0..20 {
+        let obs = env.reset(episode);
+        assert_eq!(obs.len(), 44);
+        assert_eq!(env.action_size(), 16);
+        assert!(env.robot.q[1] < 0.6, "episode {episode} starts standing");
+        loop {
+            let action: Vec<f64> = (0..16).map(|_| rng.uniform()).collect();
+            let step = env.step(&action);
+            assert!(step.obs.iter().all(|v| v.is_finite()) && step.reward.is_finite());
+            if step.terminated || step.truncated {
+                break;
+            }
+        }
+    }
+}
