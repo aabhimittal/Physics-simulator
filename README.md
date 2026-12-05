@@ -443,12 +443,15 @@ carries on. What was tried:
   stopping, the shipped policy drifted sideways (1.1 m in 3 s) and fell within 8 s: it had
   hardly practised walking slowly, as its training's new paces came from the same random
   draw as the choice to stop and so were never below 0.85 m/s (now fixed: half are below 0.9).
-  A step there lasts about 0.7 s, long enough for the sideways tip to grow tenfold, so the
-  stance ankle now also pushes back against sideways speed (up to 3 cm of the foot), as on
-  one leg; held at 0.6 m/s the shipped policy then walks 14 s, and nothing else got worse.
-  Foot placement at the capture point instead of SIMBICON's rule made it worse, the policy
-  having learned against the old rule. Retrained on slow paces and stops with both, for up
-  to 1.2M steps: it still fell at 0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
+  A step there lasts about 0.7 s, long enough for the sideways tip to grow tenfold. Making
+  the stance ankle push back against sideways speed (up to 3 cm of the foot), as on one leg,
+  looked like a cure in one run (14 s held at 0.6 m/s, not 7.5) but was luck: slow walking
+  here is chaotic, a rounding difference turning 14 s into 3 s, and over eight starts it
+  fell as soon without (median 4 s) and held 0.8 m/s less often (6 of 8, not 8), so it was
+  taken out. Slow-walk changes are now judged over eight starts. Foot placement at the
+  capture point instead of SIMBICON's rule made it worse, the policy having learned against
+  the old rule. Retrained on slow paces and stops, for up to 1.2M steps: it still fell at
+  0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
 
 Each change to the walk below the policy, and each retraining, has moved the numbers a
 little and none past falling. The next step is likely a slow gait designed for itself (shorter,

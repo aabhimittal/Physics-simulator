@@ -660,12 +660,6 @@ fn sideways(
         let kp = if leg == stance { 150.0 } else { 30.0 };
         torque[leg + FOOT] = pd(q[leg + FOOT], qd[leg + FOOT], flat, kp);
     }
-    // The stance ankle's roll also pushes back against the body's sideways speed, moving the
-    // centre of pressure up to 3 cm across the foot (as `balance` does standing on one leg):
-    // at the slowest pace a step lasts 0.7 s, long enough for the sideways tip to grow
-    // tenfold, and without it the walker drifted sideways and fell within 8 s.
-    let weight: f64 = r.links.iter().map(|l| l.mass).sum::<f64>() * 9.81;
-    torque[stance + FOOT] += (0.6 * weight * across(com_vel)).clamp(-0.03 * weight, 0.03 * weight);
 }
 
 /// Arms swing opposite their own side's leg, as people's do, which also cancels some of the
