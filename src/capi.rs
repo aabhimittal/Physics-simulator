@@ -8,7 +8,7 @@
 use crate::env::{Env, Task};
 
 /// Creates an environment. `task`: 0 balance, 1 hop, 2 reach, 3 imitate, 4 get up, 5 walk in
-/// 3D, 6 get up in 3D. Returns null for any other value.
+/// 3D, 6 get up in 3D, 7 get up in 3D as a person did. Returns null for any other value.
 #[unsafe(no_mangle)]
 pub extern "C" fn ps_env_new(task: u32) -> *mut Env {
     let task = match task {
@@ -19,6 +19,7 @@ pub extern "C" fn ps_env_new(task: u32) -> *mut Env {
         4 => Task::GetUp,
         5 => Task::Walk3d,
         6 => Task::GetUp3d,
+        7 => Task::GetUp3dMimic,
         _ => return std::ptr::null_mut(),
     };
     Box::into_raw(Box::new(Env::new(task)))
