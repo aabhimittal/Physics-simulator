@@ -42,6 +42,14 @@ pub enum Task {
     /// `walker3d::getup_obs`; reward = hip height times uprightness (doubled when still and
     /// nearly up), plus a bonus for standing.
     GetUp3d,
+    /// The 3D walker gets up as a person did (`walker3d::getup_clips`), as DeepMimic: each
+    /// episode starts at a random moment of a random get-up, the policy's targets are the
+    /// capture's joint angles plus its corrections (up to 0.5 rad), and it is paid for
+    /// matching the capture's pose, uprightness and height as it goes on; observation
+    /// `walker3d::getup_obs` and the capture 0.1 s ahead (its 16 joint angles, its hip height
+    /// and which way up its torso is, in the torso's own frame). Ends if it drops 0.35 m below
+    /// the capture.
+    GetUp3dMimic,
 }
 
 /// Corrections the imitation policy makes: torso lean, swing hip, knee and ankle, stance
@@ -125,6 +133,8 @@ pub struct Env {
     pace: f64,
     /// The heading the 3D walker is asked to turn to, and how fast it turns there (rad/s).
     turn: (f64, f64),
+    /// The captured get-up being imitated, and the frame its episode started at.
+    clip: (usize, usize),
 }
 
 impl Env {
@@ -142,6 +152,7 @@ impl Env {
             shove_left: 0,
             pace: 0.0,
             turn: (0.0, 0.0),
+            clip: (0, 0),
         };
         env.reset(0);
         env
@@ -157,7 +168,7 @@ impl Env {
             Task::Imitate => IMITATE_ACTIONS,
             Task::GetUp => robot::GETUP_JOINTS.len(),
             Task::Walk3d => WALK3D_ACTIONS,
-            Task::GetUp3d => walker3d::GETUP_JOINTS.len(),
+            Task::GetUp3d | Task::GetUp3dMimic => walker3d::GETUP_JOINTS.len(),
             _ => self.motors().count(),
         }
     }
@@ -175,7 +186,7 @@ impl Env {
             // (as the planar walker's training starts some episodes standing); otherwise
             // anywhere in the stride, at any walking pace.
             Task::Walk3d if rng.uniform() < -0.5 => walker3d::walker3d_standing(), // uniform in [-1, 1)
-            Task::GetUp3d => walker3d::walker3d_standing(),
+            Task::GetUp3d | Task::GetUp3dMimic => walker3d::walker3d_standing(),
             Task::Walk3d => {
                 let pace = WALKING_PACE.0
                     + (WALKING_PACE.1 - WALKING_PACE.0) * (0.5 + 0.5 * rng.uniform()).powi(2);
@@ -217,6 +228,31 @@ impl Env {
                 }
                 r.controller = Some(walker3d::get_up);
                 r.adjust = walker3d::GETUP_JOINTS.iter().map(|&j| r.q[j]).collect();
+            }
+            Task::GetUp3dMimic => {
+                // A random moment of a random get-up, moving as the capture was (reference
+                // state initialisation), lifted clear of the floor.
+                let clips = walker3d::getup_clips();
+                let c = ((0.5 * (rng.uniform() + 1.0)) * clips.len() as f64) as usize;
+                let k = ((0.5 * (rng.uniform() + 1.0)) * 0.9 * clips[c].len() as f64) as usize;
+                let (now, next) = (
+                    walker3d::clip_frame(&clips[c], k),
+                    walker3d::clip_frame(&clips[c], k + 1),
+                );
+                for i in 1..22 {
+                    r.q[i] = now[i];
+                    r.qd[i] = (next[i] - now[i]) * 60.0;
+                }
+                r.q[2] = 0.0;
+                r.qd[0] = (next[0] - now[0]) * 60.0;
+                r.qd[2] = (next[2] - now[2]) * 60.0;
+                let low = walker3d::lowest(&r);
+                if low < 0.0 {
+                    r.q[1] -= low;
+                }
+                r.controller = Some(walker3d::get_up);
+                r.adjust = walker3d::GETUP_JOINTS.iter().map(|&j| r.q[j]).collect();
+                self.clip = (c, k);
             }
             Task::GetUp => {
                 // One of the falls, jostled a little, at rest.
@@ -293,6 +329,18 @@ impl Env {
             Task::GetUp => robot::getup_obs(r),
             Task::Walk3d => walker3d::walk3d_obs(r),
             Task::GetUp3d => walker3d::getup_obs(r),
+            Task::GetUp3dMimic => {
+                let goal = self.reference(6);
+                let mut obs = walker3d::getup_obs(r);
+                obs.extend(walker3d::GETUP_JOINTS.iter().map(|&j| goal[j]));
+                obs.push(goal[1]);
+                // The capture's up, in the torso's own frame, as `getup_obs` gives its own.
+                let (yaw, roll, pitch) = (goal[3], goal[4], goal[5]);
+                let up = glam::DQuat::from_euler(glam::EulerRot::YXZ, yaw, roll, pitch) * Vec3::Y;
+                let torso = r.frames(&r.q)[walker3d::TORSO].1;
+                obs.extend((torso.inverse() * up).to_array());
+                obs
+            }
             Task::Reach => {
                 let offset = r.target.unwrap() - self.tip();
                 r.q.iter()
@@ -302,6 +350,12 @@ impl Env {
                     .collect()
             }
         }
+    }
+
+    /// The imitated get-up's frame `ahead` frames on from now.
+    fn reference(&self, ahead: usize) -> [f64; 22] {
+        let clip = &walker3d::getup_clips()[self.clip.0];
+        walker3d::clip_frame(clip, self.clip.1 + self.steps as usize + ahead)
     }
 
     fn tip(&self) -> Vec3 {
@@ -323,6 +377,13 @@ impl Env {
                 .iter()
                 .zip(robot::GETUP_RANGE)
                 .map(|(&a, (lo, hi))| lo + (hi - lo) * 0.5 * (clean(a) + 1.0))
+                .collect();
+        } else if self.task == Task::GetUp3dMimic {
+            let goal = self.reference(0);
+            self.robot.adjust = action
+                .iter()
+                .zip(walker3d::GETUP_JOINTS.iter().zip(walker3d::GETUP_RANGE))
+                .map(|(&a, (&j, (lo, hi)))| (goal[j] + 0.5 * clean(a)).clamp(lo, hi))
                 .collect();
         } else if self.task == Task::GetUp3d {
             self.robot.adjust = action
@@ -438,6 +499,25 @@ impl Env {
                 let upright = 0.5 * (1.0 + r.q[robot::WALKER_TORSO].cos());
                 let standing = robot::is_standing(r) as u8 as f64;
                 (height * upright + standing, false)
+            }
+            Task::GetUp3dMimic => {
+                let goal = self.reference(0);
+                let pose: f64 = walker3d::GETUP_JOINTS
+                    .iter()
+                    .map(|&j| (r.q[j] - goal[j]).powi(2))
+                    .sum();
+                let (yaw, roll, pitch) = (goal[3], goal[4], goal[5]);
+                let up = glam::DQuat::from_euler(glam::EulerRot::YXZ, yaw, roll, pitch) * Vec3::Y;
+                let own = r.frames(&r.q)[walker3d::TORSO].1 * Vec3::Y;
+                let height = r.q[1] - r.floor_height(r.q[0]);
+                let reward = 0.5 * (-0.5 * pose).exp()
+                    + 0.25 * (-5.0 * (own - up).length_squared()).exp()
+                    + 0.25 * (-10.0 * (height - goal[1]).powi(2)).exp();
+                let breaking = r.qd[walker3d::YAW..=walker3d::TORSO]
+                    .iter()
+                    .any(|v| v.abs() > 25.0)
+                    || r.qd.iter().any(|v| !v.is_finite());
+                (reward, breaking || height < goal[1] - 0.35)
             }
             Task::GetUp3d => {
                 let height = ((r.q[1] - r.floor_height(r.q[0])) / 0.9).clamp(0.0, 1.0);

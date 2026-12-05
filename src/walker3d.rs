@@ -660,12 +660,6 @@ fn sideways(
         let kp = if leg == stance { 150.0 } else { 30.0 };
         torque[leg + FOOT] = pd(q[leg + FOOT], qd[leg + FOOT], flat, kp);
     }
-    // The stance ankle's roll also pushes back against the body's sideways speed, moving the
-    // centre of pressure up to 3 cm across the foot (as `balance` does standing on one leg):
-    // at the slowest pace a step lasts 0.7 s, long enough for the sideways tip to grow
-    // tenfold, and without it the walker drifted sideways and fell within 8 s.
-    let weight: f64 = r.links.iter().map(|l| l.mass).sum::<f64>() * 9.81;
-    torque[stance + FOOT] += (0.6 * weight * across(com_vel)).clamp(-0.03 * weight, 0.03 * weight);
 }
 
 /// Arms swing opposite their own side's leg, as people's do, which also cancels some of the
@@ -851,4 +845,112 @@ pub fn fallen_poses() -> &'static [Vec<f64>] {
 fn limp(r: &mut Robot) {
     keep_clear_of_lock(r);
     r.ctrl.iter_mut().for_each(|c| *c = 0.0);
+}
+
+/// Human get-ups from motion capture as the 3D walker's joint angles, 60 frames a second
+/// (`python/mocap.py --getup3d`: CMU subject 140 getting up from face down, on a side and on
+/// the back, two each), each ending standing.
+pub fn getup_clips() -> &'static [Vec<[f64; 22]>] {
+    static CLIPS: std::sync::OnceLock<Vec<Vec<[f64; 22]>>> = std::sync::OnceLock::new();
+    CLIPS.get_or_init(|| {
+        let raw: Vec<f64> = include_bytes!("mocap_getup3d.bin")
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b) as f64)
+            .collect();
+        let mut at = 1;
+        (0..raw[0] as usize)
+            .map(|_| {
+                let frames = raw[at] as usize;
+                at += 1;
+                let clip = raw[at..at + 22 * frames]
+                    .chunks(22)
+                    .map(|f| std::array::from_fn(|k| f[k]))
+                    .collect();
+                at += 22 * frames;
+                clip
+            })
+            .collect()
+    })
+}
+
+/// Frame `k` of a get-up clip, the last once past its end.
+pub fn clip_frame(clip: &[[f64; 22]], k: usize) -> [f64; 22] {
+    clip[k.min(clip.len() - 1)]
+}
+
+/// How far the body's lowest point is above the floor (negative: through it).
+pub fn lowest(r: &Robot) -> f64 {
+    let frames = r.frames(&r.q);
+    let mut low = f64::INFINITY;
+    for (l, (o, rot)) in r.links.iter().zip(&frames) {
+        if l.mass == 0.0 {
+            continue;
+        }
+        for k in 0..8 {
+            let sign = Vec3::new(
+                [-1.0, 1.0][k & 1],
+                [-1.0, 1.0][(k >> 1) & 1],
+                [-1.0, 1.0][k >> 2],
+            );
+            let p = *o + *rot * (l.com + l.half * sign);
+            low = low.min(p.y - r.floor_height(p.x));
+        }
+    }
+    low
+}
+
+/// How long standing up from a crouch takes (`rise`), in seconds.
+const RISE_TIME: f64 = 1.5;
+
+/// Starts standing up from a crouch, both feet flat on the floor (`rise`), facing the way the
+/// body faces now.
+pub fn begin_rise(r: &mut Robot) {
+    set_chart(r, 0);
+    let knee = (r.q[LEGS[0] + KNEE] + r.q[LEGS[1] + KNEE]) / 2.0;
+    r.adjust = vec![r.time, r.q[TORSO], knee];
+    steer(r, r.q[YAW]);
+    r.controller = Some(rise);
+}
+
+/// Standing up from a crouch: `stand`'s balance throughout (the ankles keep the weight over
+/// the feet, the hips the body level and over the middle of them), while the hips bring the
+/// torso upright and the knees straighten, smoothly, over `RISE_TIME`. Each ankle holds its
+/// own foot flat, so feet set one ahead of the other rise as well as feet side by side. Up,
+/// it stands as the walker stands when it stops (`drive3d`), which also holds the legs'
+/// scissor when the feet are apart; left free, the front foot slowly slides into the splits.
+/// (Without the balance, the knees straightening push the hips back and it topples backward.)
+fn rise(r: &mut Robot) {
+    if uprightness(r) < 0.5 {
+        r.controller = Some(limp); // knocked over: as `mimic3d` does
+        return limp(r);
+    }
+    let (start, pitch, knee) = (r.adjust[0], r.adjust[1], r.adjust[2]);
+    let t = ((r.time - start) / RISE_TIME).min(1.0);
+    if t == 1.0 {
+        let standing = walker3d_standing();
+        (r.memory, r.shadow, r.command) = (standing.memory, standing.shadow, 0.0);
+        r.adjust.clear();
+        settle(r);
+        r.controller = Some(drive3d);
+        return drive3d(r);
+    }
+    let s = 0.5 - 0.5 * (std::f64::consts::PI * t).cos();
+    r.held = r.q.clone();
+    for leg in LEGS {
+        r.held[leg + KNEE] = knee + (-0.05 - knee) * s;
+        r.held[leg + ANKLE] = -(r.q[TORSO] + r.q[leg + THIGH] + r.q[leg + KNEE]);
+    }
+    let frames = r.frames(&r.q);
+    let mut torque = vec![0.0; r.q.len()];
+    stand(r, &frames, None, &mut torque);
+    let pd = |a: f64, rate: f64, want: f64, kp: f64| kp * (want - a) - 0.1 * kp * rate;
+    for leg in LEGS {
+        torque[leg + THIGH] = -0.5 * pd(r.q[TORSO], r.qd[TORSO], pitch * (1.0 - s), 600.0);
+        torque[leg + KNEE] = pd(r.q[leg + KNEE], r.qd[leg + KNEE], r.held[leg + KNEE], 600.0);
+    }
+    for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
+        r.ctrl[i] = t / r.links[i].gear;
+    }
 }

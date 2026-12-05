@@ -856,3 +856,46 @@ fn the_3d_walker_falls_onto_its_side_without_the_numbers_breaking() {
         assert!(r.q[1] < 0.6, "never fell");
     }
 }
+
+#[test]
+fn captured_get_ups_start_lying_and_end_standing() {
+    // The human get-ups retargeted to the 3D walker (`walker3d::getup_clips`, from CMU subject
+    // 140: face down, on a side, on the back) begin with the hips near the floor and end on
+    // its feet, standing straight.
+    use physics_simulator::walker3d;
+    let clips = walker3d::getup_clips();
+    assert_eq!(clips.len(), 6);
+    let mut r = walker3d::walker3d_standing();
+    for (c, clip) in clips.iter().enumerate() {
+        assert!(
+            clip[0][1] < 0.3,
+            "clip {c} starts with its hips {:.2} m up",
+            clip[0][1]
+        );
+        r.q[..22].copy_from_slice(clip.last().unwrap());
+        assert!(walker3d::is_standing(&r), "clip {c} does not end standing");
+    }
+}
+
+#[test]
+fn the_3d_walker_rises_from_a_crouch_and_stands() {
+    // From a crouch, shallow to deep, feet flat and the body nearly still, facing any way,
+    // `walker3d::begin_rise` brings it up and hands it to the walker's standing balance.
+    use physics_simulator::walker3d;
+    for depth in [0.4, 0.6, 0.8] {
+        for (lean, facing) in [(-0.6, 0.0), (-0.4, -2.0)] {
+            let mut r = walker3d::walker3d_standing();
+            walker3d::crouch(&mut r, depth, lean);
+            r.q[3] = facing;
+            walker3d::begin_rise(&mut r);
+            for _ in 0..360 {
+                r.step(DT, 16);
+            }
+            assert!(
+                walker3d::is_standing(&r),
+                "fell rising from depth {depth}, lean {lean}: hips {:.2} m up",
+                r.q[1]
+            );
+        }
+    }
+}

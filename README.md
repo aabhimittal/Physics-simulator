@@ -420,7 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: it cannot stop or get up (knocked down, it goes limp). Both were tried at length.
+Limits: it cannot stop, and it can get up only from a crouch (knocked flat, it goes limp).
+Both were tried at length.
 
 **Stopping.** Standing is there (`walker3d::stand`), and from rest it holds, but asked to
 stop it falls within two seconds. It stops at the footfall the planar walker would stop on,
@@ -443,12 +444,15 @@ carries on. What was tried:
   stopping, the shipped policy drifted sideways (1.1 m in 3 s) and fell within 8 s: it had
   hardly practised walking slowly, as its training's new paces came from the same random
   draw as the choice to stop and so were never below 0.85 m/s (now fixed: half are below 0.9).
-  A step there lasts about 0.7 s, long enough for the sideways tip to grow tenfold, so the
-  stance ankle now also pushes back against sideways speed (up to 3 cm of the foot), as on
-  one leg; held at 0.6 m/s the shipped policy then walks 14 s, and nothing else got worse.
-  Foot placement at the capture point instead of SIMBICON's rule made it worse, the policy
-  having learned against the old rule. Retrained on slow paces and stops with both, for up
-  to 1.2M steps: it still fell at 0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
+  A step there lasts about 0.7 s, long enough for the sideways tip to grow tenfold. Making
+  the stance ankle push back against sideways speed (up to 3 cm of the foot), as on one leg,
+  looked like a cure in one run (14 s held at 0.6 m/s, not 7.5) but was luck: slow walking
+  here is chaotic, a rounding difference turning 14 s into 3 s, and over eight starts it
+  fell as soon without (median 4 s) and held 0.8 m/s less often (6 of 8, not 8), so it was
+  taken out. Slow-walk changes are now judged over eight starts. Foot placement at the
+  capture point instead of SIMBICON's rule made it worse, the policy having learned against
+  the old rule. Retrained on slow paces and stops, for up to 1.2M steps: it still fell at
+  0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
 
 Each change to the walk below the policy, and each retraining, has moved the numbers a
 little and none past falling. The next step is likely a slow gait designed for itself (shorter,
@@ -482,8 +486,33 @@ Two findings:
 
 The planar get-up took 4M steps for a simpler problem (10 motors, in the plane). Balancing
 16 motors in 3D, from any way up, is a much larger search for this machine's training (about
-a million steps an hour); it likely needs tens of millions of steps, or a motion to imitate (a
-captured get-up, as `mimic_walk` imitates a captured walk) rather than discovering one.
+a million steps an hour), so two further pieces were built:
+
+- **A captured get-up to imitate.** `python/mocap.py --getup3d` retargets six get-ups from
+  CMU subject 140 (face down, on a side, on the back, two each) to the 3D walker's joints
+  (`walker3d::getup_clips`, each ending standing), and `env::Task::GetUp3dMimic` imitates them
+  the DeepMimic way: episodes start at random points of a random capture, the policy sees the
+  pose 0.1 s ahead and is paid for matching the joints, the torso's tilt and the hips'
+  height, and an episode ends once the hips drop 35 cm below the capture's. Trained 2M steps,
+  started at the beginning of each capture it follows 35-61% of it and stands in none: it
+  fails where the person pushes up off the floor onto their feet.
+- **Rising from a crouch** (`walker3d::begin_rise`). Driving the joints smoothly to standing
+  rises to full height and then topples backward: the knees straightening push the hips back
+  behind the feet. Rising under `stand`'s balance instead (the ankles keeping the weight over
+  the feet, the hips the torso upright, each ankle its own foot flat) while the knees
+  straighten over 1.5 s, then handing over to the walker's standing, it stands from every
+  crouch 0.4 to 0.8 deep, facing any way, at up to 0.1 m/s
+  (`the_3d_walker_rises_from_a_crouch_and_stands`). Not from everything: in a grid of 96
+  crouches, also with feet staggered, the pelvis tilted or the deepest squat leaning far
+  forward, 61 stood. Making the knees straighten unevenly to level a tilted pelvis rescued
+  some and lost others (59). It also needs the walker's usual 16 physics steps a frame; at 8
+  it falls.
+
+Together: started 70% of the way through each capture, already crouching, the imitation
+policy hands over to the rise within a few frames and 4 of the 6 stand, the first 3D stands
+here from anything but standing. From the floor, none: the policy never gets both feet down
+with the torso upright. Getting from lying to a crouch is what remains, the part the planar
+get-up also found hardest.
 
 ## Car
 

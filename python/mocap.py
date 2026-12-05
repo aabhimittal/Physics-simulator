@@ -253,9 +253,126 @@ def main_step_up():
     print("];")
 
 
+def getup3d(bones, children, amc):
+    """A get-up in `amc` as the 3D walker's joint angles (`walker3d`), at 60 Hz: per frame
+    its 22 q's (root slides x, y, z; root yaw, roll, pitch; each leg's hip roll, twist and
+    pitch, knee, ankle pitch and roll, right leg first; each arm's shoulder and elbow, right
+    first), and how far the fitted thigh and shin are from the captured ones (rad)."""
+    raw = read_amc(amc)[::2]
+    frames = [positions(bones, children, f) for f in raw]
+    scale_in = 0.0254 / 0.45
+
+    def unit(v):
+        return v / np.linalg.norm(v)
+
+    def rx(a):
+        c, s = np.cos(a), np.sin(a)
+        return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+    def ry(a):
+        c, s = np.cos(a), np.sin(a)
+        return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+    def rz(a):
+        c, s = np.cos(a), np.sin(a)
+        return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+    down = np.array([0.0, -1.0, 0.0])
+    rest = positions(bones, children, {"root": [0.0] * 6})
+    rest_foot = unit(rest["lfoot"] - rest["ltibia"])
+    foot_rest = np.arctan2(rest_foot[1], np.hypot(rest_foot[0], rest_foot[2]))
+    # Floor and standing hip height from the end, standing.
+    def low(p):
+        return min(p[b][1] for b in ("lfoot", "rfoot", "ltoes", "rtoes"))
+    floor = np.median([low(p) for p in frames[-30:]])
+    # Scaled leg for leg (hip to ankle: the walker's 0.86 m); the captures end crouched, so
+    # their last hip height is no measure.
+    scale = 0.86 / ((bones["lfemur"]["length"] + bones["ltibia"]["length"]) * scale_in)
+    start = (frames[0]["lhipjoint"] + frames[0]["rhipjoint"]) / 2
+
+    def leg_dirs(x):
+        hip = rx(x[0]) @ ry(x[1]) @ rz(x[2])
+        return hip @ down, hip @ rz(x[3]) @ down
+
+    rows, errors = [], []
+    legs = {"r": np.array([0.0, 0.0, 0.0, -0.1]), "l": np.array([0.0, 0.0, 0.0, -0.1])}
+    # The torso is the pelvis, turned by the capture's root rotation from the neutral pose (a
+    # person standing straight): the legs hang from it. (The hips-to-thorax line leans and
+    # bends with the spine, and read as a 30-40 degree lean standing.)
+    across = rest["rhipjoint"] - rest["lhipjoint"]
+    across = unit(across - across[1] * np.array([0.0, 1.0, 0.0]))
+    upright = np.column_stack([np.cross([0.0, 1.0, 0.0], across), [0.0, 1.0, 0.0], across])
+    for p, f in zip(frames, raw):
+        mid = (p["lhipjoint"] + p["rhipjoint"]) / 2
+        torso = euler(*f["root"][3:6]) @ upright
+        roll = np.arcsin(np.clip(-torso[1, 2], -1, 1))
+        pitch = np.arctan2(torso[1, 0], torso[1, 1])
+        yaw = np.arctan2(torso[0, 2], torso[2, 2])
+        q = [*((mid - start) * scale * scale_in)]
+        q[1] = (mid[1] - floor) * scale * scale_in
+        q += [yaw, roll, pitch]
+        for s in ("r", "l"):
+            thigh = torso.T @ unit(p[s + "femur"] - p[s + "hipjoint"])
+            shin = torso.T @ unit(p[s + "tibia"] - p[s + "femur"])
+            x = legs[s]
+            for _ in range(12):  # damped Gauss-Newton, the twist held to its last value
+                t, h = leg_dirs(x)
+                res = np.concatenate([t - thigh, h - shin, [0.05 * (x[1] - legs[s][1])]])
+                jac = np.zeros((7, 4))
+                for k in range(4):
+                    dx = x.copy()
+                    dx[k] += 1e-5
+                    t2, h2 = leg_dirs(dx)
+                    jac[:, k] = (np.concatenate([t2 - thigh, h2 - shin, [0.05 * (dx[1] - legs[s][1])]]) - res) / 1e-5
+                x = x - np.linalg.solve(jac.T @ jac + 1e-4 * np.eye(4), jac.T @ res)
+                x[0] = np.clip(x[0], -0.5, 0.5)
+                x[1] = np.clip(x[1], -0.6, 0.6)
+                x[2] = np.clip(x[2], -1.2, 1.8)
+                x[3] = np.clip(x[3], -2.4, 0.0)
+            legs[s] = x
+            t, h = leg_dirs(x)
+            errors.append(max(np.arccos(np.clip(t @ thigh, -1, 1)), np.arccos(np.clip(h @ shin, -1, 1))))
+            shin_frame = rx(x[0]) @ ry(x[1]) @ rz(x[2]) @ rz(x[3])
+            foot = shin_frame.T @ torso.T @ unit(p[s + "foot"] - p[s + "tibia"])
+            ankle = np.arctan2(foot[1], np.hypot(foot[0], foot[2])) - foot_rest
+            q += [x[0], x[1], x[2], x[3], ankle, 0.0]
+        for s in ("r", "l"):
+            upper = torso.T @ unit(p[s + "humerus"] - p[s + "clavicle"])
+            shoulder = np.arctan2(upper[0], -upper[1])
+            fore = rz(shoulder).T @ torso.T @ unit(p[s + "radius"] - p[s + "humerus"])
+            q += [shoulder, np.clip(np.arctan2(fore[0], -fore[1]), 0.0, 2.4)]
+        rows.append(q)
+    # The captures end crouched: on from there to standing straight over 1.5 s.
+    last, stand = np.array(rows[-1]), np.zeros(22)
+    stand[:4] = [last[0], 0.94, last[2], last[3]]
+    for k in range(1, 91):
+        t = 0.5 - 0.5 * np.cos(np.pi * k / 90)
+        rows.append(list(last + (stand - last) * t))
+    return np.array(rows), np.array(errors)
+
+
+def main_getup3d():
+    """`--getup3d subject.asf trial.amc ...`: src/mocap_getup3d.bin, each get-up as the 3D
+    walker's joint angles at 60 Hz (raw little-endian f32: the clip count, then for each clip
+    its frame count and its frames of 22 values; see `getup3d`)."""
+    bones, children = read_asf(sys.argv[2])
+    out = [float(len(sys.argv) - 3)]
+    for amc in sys.argv[3:]:
+        rows, errors = getup3d(bones, children, amc)
+        bad = np.mean(errors > np.radians(20))
+        print(f"// {amc}: {len(rows)} frames; thigh/shin fit off by median "
+              f"{np.degrees(np.median(errors)):.1f} deg, over 20 deg in {100 * bad:.0f}%; "
+              f"hips {rows[0][1]:.2f} m up at the start, {rows[-91][1]:.2f} at the capture's end",
+              file=sys.stderr)
+        out += [float(len(rows))] + list(rows.ravel())
+    sys.stdout.buffer.write(np.array(out, dtype="<f4").tobytes())
+
+
 def main():
     if sys.argv[1] == "--step-up":
         return main_step_up()
+    if sys.argv[1] == "--getup3d":
+        return main_getup3d()
     bones, children = read_asf(sys.argv[1])
     clips = sorted(clip(bones, children, amc) for amc in sys.argv[2:])
     names = " ".join(a.rsplit("/", 1)[-1].removesuffix(".amc") for a in sys.argv[2:])
