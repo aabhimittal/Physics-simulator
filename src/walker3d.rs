@@ -779,6 +779,24 @@ pub fn uprightness(r: &Robot) -> f64 {
     (r.frames(&r.q)[TORSO].1 * Vec3::Y).y
 }
 
+/// Puts the 3D walker in a crouch, `depth` from 0 (standing) to 1 (a deep squat), its torso
+/// pitched `lean` rad (negative leans forward), both feet flat on the floor beneath it.
+pub fn crouch(r: &mut Robot, depth: f64, lean: f64) {
+    r.q[TORSO] = lean;
+    let (thigh, knee) = (1.4 * depth, -2.2 * depth); // thigh's angle in the world, forward
+    for leg in LEGS {
+        r.q[leg + THIGH] = thigh - lean;
+        r.q[leg + KNEE] = knee;
+        r.q[leg + ANKLE] = -(thigh + knee);
+    }
+    let frames = r.frames(&r.q);
+    let low = LEGS
+        .map(|leg| sole(r, &frames, leg + FOOT))
+        .into_iter()
+        .fold(f64::INFINITY, f64::min);
+    r.q[1] -= low - 0.001;
+}
+
 /// Standing: hips up, torso upright, both feet on the floor.
 pub fn is_standing(r: &Robot) -> bool {
     let frames = r.frames(&r.q);

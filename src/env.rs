@@ -37,8 +37,8 @@ pub enum Task {
     /// the line it set off on. Shoved forward, back and sideways; asked to turn and to stop.
     Walk3d,
     /// The 3D walker, fallen any way: get up. As `GetUp`, with every 3D joint
-    /// (`walker3d::GETUP_JOINTS`), from `walker3d::fallen_poses` (and a quarter of the time
-    /// standing but jostled, to practise staying up); observation
+    /// (`walker3d::GETUP_JOINTS`), half the time from `walker3d::fallen_poses`, otherwise
+    /// crouched (`walker3d::crouch`) or standing but jostled; observation
     /// `walker3d::getup_obs`; reward = hip height times uprightness (doubled when still and
     /// nearly up), plus a bonus for standing.
     GetUp3d,
@@ -193,14 +193,22 @@ impl Env {
             Task::Balance => r.q[1] = 0.0, // upright
             Task::Hop => r.q[1] = 1.0,     // standing on the ground
             Task::GetUp3d => {
-                // Three times in four, from a fall; otherwise standing but jostled (leaning
-                // and moving), to practise staying up, which it otherwise reaches only
-                // rarely.
-                if rng.uniform() < 0.5 {
+                // Half the time from a fall; a quarter crouched (a deep squat or less, leaning
+                // over the feet) and a quarter standing but jostled, leaning and moving: the
+                // last part of getting up, and staying up, which from falls alone it reached
+                // too rarely to learn.
+                let start = rng.uniform();
+                if start < 0.0 {
                     let poses = walker3d::fallen_poses();
                     r.q =
                         poses[(0.5 * (rng.uniform() + 1.0) * poses.len() as f64) as usize].clone();
                     r.qd.iter_mut().for_each(|v| *v = 0.0);
+                } else if start < 0.5 {
+                    let depth = 0.65 + 0.35 * rng.uniform();
+                    walker3d::crouch(&mut r, depth, -0.45 + 0.25 * rng.uniform());
+                    r.q[walker3d::ROLL] = 0.1 * rng.uniform();
+                    r.qd[0] = 0.3 * rng.uniform();
+                    r.qd[2] = 0.3 * rng.uniform();
                 } else {
                     r.q[walker3d::ROLL] = 0.15 * rng.uniform();
                     r.q[walker3d::TORSO] = 0.25 * rng.uniform();

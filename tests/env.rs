@@ -111,7 +111,8 @@ fn trained_policy_hops_the_full_ten_seconds_from_a_hundred_starts() {
 
 #[test]
 fn getting_up_in_3d_survives_random_flailing() {
-    // Episodes start from one of the 3D falls, lying down any way, or standing but jostled;
+    // Episodes start from one of the 3D falls, lying down any way, crouched, or standing but
+    // jostled;
     // flailing at random never breaks the simulation, the root kept clear of its hinges'
     // lock (`walker3d::keep_clear_of_lock`).
     let mut env = Env::new(Task::GetUp3d);
@@ -122,8 +123,8 @@ fn getting_up_in_3d_survives_random_flailing() {
         assert_eq!(env.action_size(), 16);
         let up = physics_simulator::walker3d::uprightness(&env.robot);
         assert!(
-            env.robot.q[1] < 0.6 || up > 0.9,
-            "episode {episode} starts neither fallen nor standing"
+            env.robot.q[1] < 0.6 || up > 0.6,
+            "episode {episode} starts neither fallen, crouched nor standing"
         );
         loop {
             let action: Vec<f64> = (0..16).map(|_| rng.uniform()).collect();
