@@ -281,7 +281,7 @@ pub fn drive3d(r: &mut Robot) {
         }
         match step_off {
             Some((side, true)) => balance(r, &frames, side, &mut torque),
-            Some((side, false)) => stand(r, &frames, Some(side), &mut torque),
+            Some((side, false)) => stand(r, &frames, side, &mut torque),
             None => share(r, &frames, &mut torque),
         }
         for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
@@ -415,14 +415,14 @@ fn settle(r: &mut Robot) {
     }
 }
 
-/// Standing on both feet, the planar walker's way turned into 3D. Forward: the ankles lean the
-/// body over the middle of the feet (`robot::STAND_LEAN`); feet together, the thighs stand
-/// straight and the hips hold the torso upright, feet apart, the legs hold the pose they
-/// stopped in. Sideways: the hips share holding the torso level and, turning together (with
-/// both feet down the legs and pelvis are a parallelogram), slide the pelvis back over the
-/// middle of the feet, or, stepping off, most of the way over the foot it will stand `on`.
-/// (The policy's corrections are left out: no policy has yet learned to stand.)
-fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &mut [f64]) {
+/// Stepping off from standing, on both feet still: the planar walker's standing turned into
+/// 3D. Forward: the ankles lean the body over the middle of the feet (`robot::STAND_LEAN`);
+/// feet together, the thighs stand straight and the hips hold the torso upright, feet apart,
+/// the legs hold the pose they stopped in. Sideways: the hips share holding the torso level
+/// and, turning together (with both feet down the legs and pelvis are a parallelogram), slide
+/// the pelvis most of the way over the foot it will stand `on`. (The policy's corrections are
+/// left out: no policy has yet learned to stand.)
+fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: usize, torque: &mut [f64]) {
     let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
     let yaw = off_course(r).2;
     let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
@@ -437,20 +437,13 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &
     let lean = gain * (along(com) - middle) + damping * along(com_vel);
     let apart = (a - b).abs() > 0.15;
     let centre = (ankles[0] + ankles[1]) / 2.0;
-    let slide = match on {
-        Some(side) => {
-            let target = SHIFT * across(ankles[side] - centre);
-            slide(
-                r,
-                across(com - centre) - target,
-                across(com - centre),
-                across(com_vel),
-            )
-        }
-        // Back over the middle of the feet. (Stopped, they can be well apart: wider than the
-        // hips, the legs are a trapezoid gravity steadies, not a parallelogram it tips.)
-        None => -(1500.0 * across(com - centre) + 300.0 * across(com_vel)),
-    };
+    let target = SHIFT * across(ankles[on] - centre);
+    let slide = slide(
+        r,
+        across(com - centre) - target,
+        across(com - centre),
+        across(com_vel),
+    );
     for leg in LEGS {
         // Knees straighten gently: the 3D walker stops with the front knee still well bent,
         // and snapping it straight launched the body up and over.
@@ -487,9 +480,9 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &
 /// shared between the feet to put it there. Each foot's share, a force at a point on its sole,
 /// becomes its leg's joint torques through the leg's Jacobian; the hips also hold the torso
 /// upright, level and facing ahead, each in proportion to the weight its leg bears, and the
-/// hip is held at the height it stopped at. (`stand` leans each foot on its own ankle and
-/// slides the pelvis with the hips, which cannot hold a body still moving over feet a stride
-/// apart: stopping, it fell every time.)
+/// hip is held at its target height (where it stopped, or rising: `rise`). (`stand` leans
+/// each foot on its own ankle and slides the pelvis with the hips, which cannot hold a body
+/// still moving over feet a stride apart: stopping, it fell every time.)
 fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
     let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
     let yaw = off_course(r).2;
@@ -983,54 +976,52 @@ pub fn lowest(r: &Robot) -> f64 {
     low
 }
 
-/// How long standing up from a crouch takes (`rise`), in seconds.
-const RISE_TIME: f64 = 1.5;
+/// How long standing up from a crouch or kneeling takes (`rise`), in seconds, and the hip
+/// height it rises to (legs straight it would be 0.935 m).
+const RISE_TIME: f64 = 2.5;
+const RISEN: f64 = 0.9;
 
-/// Starts standing up from a crouch, both feet flat on the floor (`rise`), facing the way the
-/// body faces now.
+/// Starts standing up from a crouch or kneeling, the feet sole-down on the floor (`rise`),
+/// facing the way the body faces now.
 pub fn begin_rise(r: &mut Robot) {
     set_chart(r, 0);
-    let knee = (r.q[LEGS[0] + KNEE] + r.q[LEGS[1] + KNEE]) / 2.0;
-    r.adjust = vec![r.time, r.q[TORSO], knee];
+    r.adjust = vec![r.time, r.q[1]];
+    r.held = r.q.clone();
     steer(r, r.q[YAW]);
     r.controller = Some(rise);
 }
 
-/// Standing up from a crouch: `stand`'s balance throughout (the ankles keep the weight over
-/// the feet, the hips the body level and over the middle of them), while the hips bring the
-/// torso upright and the knees straighten, smoothly, over `RISE_TIME`. Each ankle holds its
-/// own foot flat, so feet set one ahead of the other rise as well as feet side by side. Up,
-/// it stands as the walker stands when it stops (`drive3d`), which also holds the legs'
-/// scissor when the feet are apart; left free, the front foot slowly slides into the splits.
-/// (Without the balance, the knees straightening push the hips back and it topples backward.)
+/// Standing up from a crouch or kneeling: standing on both feet as one support (`share`), the
+/// hip height it holds raised smoothly over `RISE_TIME`. The legs straighten as the hip goes
+/// up, the feet staying where they are; the torso comes upright at once. Up, it stands as the
+/// walker stands when it stops (`drive3d`).
 fn rise(r: &mut Robot) {
     if uprightness(r) < 0.5 {
         r.controller = Some(limp); // knocked over: as `mimic3d` does
         return limp(r);
     }
-    let (start, pitch, knee) = (r.adjust[0], r.adjust[1], r.adjust[2]);
+    let (start, low) = (r.adjust[0], r.adjust[1]);
     let t = ((r.time - start) / RISE_TIME).min(1.0);
     if t == 1.0 {
         let standing = walker3d_standing();
         (r.memory, r.shadow, r.command) = (standing.memory, standing.shadow, 0.0);
         r.adjust.clear();
         settle(r);
+        r.held[1] = RISEN; // not where the hip got to: held lower, the stance sags
         r.controller = Some(drive3d);
         return drive3d(r);
     }
-    let s = 0.5 - 0.5 * (std::f64::consts::PI * t).cos();
-    r.held = r.q.clone();
-    for leg in LEGS {
-        r.held[leg + KNEE] = knee + (-0.05 - knee) * s;
-        r.held[leg + ANKLE] = -(r.q[TORSO] + r.q[leg + THIGH] + r.q[leg + KNEE]);
-    }
+    r.held[1] = low + (RISEN - low) * (0.5 - 0.5 * (std::f64::consts::PI * t).cos());
     let frames = r.frames(&r.q);
     let mut torque = vec![0.0; r.q.len()];
-    stand(r, &frames, None, &mut torque);
-    let pd = |a: f64, rate: f64, want: f64, kp: f64| kp * (want - a) - 0.1 * kp * rate;
+    share(r, &frames, &mut torque);
+    // Each hip's sideways swing and twist held near straight: folded deep, a leg is light and
+    // the weight not yet on its foot, and its share's torques there swung it in and rolled the
+    // foot onto its side.
     for leg in LEGS {
-        torque[leg + THIGH] = -0.5 * pd(r.q[TORSO], r.qd[TORSO], pitch * (1.0 - s), 600.0);
-        torque[leg + KNEE] = pd(r.q[leg + KNEE], r.qd[leg + KNEE], r.held[leg + KNEE], 600.0);
+        for j in [leg, leg + TWIST] {
+            torque[j] += -1000.0 * r.q[j] - 100.0 * r.qd[j];
+        }
     }
     for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
         r.ctrl[i] = t / r.links[i].gear;

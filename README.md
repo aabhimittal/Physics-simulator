@@ -420,8 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: once stopped it cannot walk on, and it can get up only from a crouch (knocked flat,
-it goes limp). Both were tried at length.
+Limits: once stopped it cannot walk on, and it can get up only from a crouch or kneeling
+(knocked flat, it goes limp). Both were tried at length.
 
 **Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
 in the stride each, it stood 5 s (and stood still) after 42 of 48 stops
@@ -542,39 +542,57 @@ a million steps an hour), so two further pieces were built:
   height, and an episode ends once the hips drop 35 cm below the capture's. Trained 2M steps,
   started at the beginning of each capture it follows 35-61% of it and stands in none: it
   fails where the person pushes up off the floor onto their feet.
-- **Rising from a crouch** (`walker3d::begin_rise`). Driving the joints smoothly to standing
-  rises to full height and then topples backward: the knees straightening push the hips back
-  behind the feet. Rising under `stand`'s balance instead (the ankles keeping the weight over
-  the feet, the hips the torso upright, each ankle its own foot flat) while the knees
-  straighten over 1.5 s, then handing over to the walker's standing, it stands from every
-  crouch 0.4 to 0.8 deep, facing any way, at up to 0.1 m/s
-  (`the_3d_walker_rises_from_a_crouch_and_stands`). Not from everything: in a grid of 96
-  crouches, also with feet staggered, the pelvis tilted or the deepest squat leaning far
-  forward, 61 stood. Making the knees straighten unevenly to level a tilted pelvis rescued
-  some and lost others (59). It also needs the walker's usual 16 physics steps a frame; at 8
-  it falls.
+- **Rising from a crouch or kneeling** (`walker3d::begin_rise`). Driving the joints smoothly
+  to standing rises to full height and then topples backward: the knees straightening push
+  the hips back behind the feet. It rises under the stopping balance (`share`, see Stopping
+  above): the hips' height target eased from where they are to 0.9 m over 2.5 s, both feet
+  sharing the weight with the centre of pressure kept under the capture point, then handed
+  to the walker's standing with that height target kept, so the stance does not sag at the
+  handover. Each hip's sideways swing and twist are held straight while it rises: folded
+  deep, a leg carries little weight and its share's torques swung it inward and rolled the
+  foot onto its side. It stands from every crouch 0.4 to 0.8 deep, facing any way
+  (`the_3d_walker_rises_from_a_crouch_and_stands`), and from kneeling: on one knee with the
+  other foot forward flat, and on both knees with the feet tucked under, shins level
+  (`the_3d_walker_rises_from_kneeling`). Sitting back on tucked feet bends each ankle far
+  further than a person's can; it works here only because the body's ankles have no limits.
+  In a grid of 96 crouches, also with feet staggered, the pelvis tilted or the deepest squat
+  leaning far forward, 92 stood (the earlier rise, `stand`'s balance with the knees
+  straightened on a schedule, 61). The rise's length matters: 1.5 s stood 72, 2 s 77, 2.5 s
+  81 before the hip springs, 3 s 76, 4 s 68. It also needs the walker's usual 16 physics
+  steps a frame; at 8 it falls.
 
 Together: started 70% of the way through each capture, already crouching, the imitation
-policy hands over to the rise within a few frames and 4 of the 6 stand, the first 3D stands
+policy hands over to the rise within a few frames and 4 of the 6 stand (measured with the
+earlier rise, not re-run), the first 3D stands
 here from anything but standing. From the floor, none: the policy never gets both feet down
 with the torso upright. Getting from lying to a crouch is what remains, and why it is hard:
 
 - The captures, where the imitation fails (about 40% through), pop from kneeling, shins on
   the floor and feet behind, to a squat in 0.3 s. That is no slip of the policy: this body
-  has no still way from hands to feet. Its hip bends at most 1.8 rad (103°; people about
-  120°), so with the hands on the floor (the torso near level) the thighs cannot come
-  forward over the feet, and in the deepest squat that keeps the weight over flat feet the
-  shoulders are a metre up and the hands cannot reach the floor. Moving the weight from hands
-  to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
+  has no still way from hands to feet: in the deepest squat that keeps the weight over flat
+  feet, its hands (the wrist end of the forearm) stay 27 cm off the floor. Not only the hip
+  is to blame (it bends at most 1.8 rad, 103°; people about 120°). Searched over every such
+  squat, the hip let bend to a person's 2.1 rad still leaves the wrists 20 cm up, and with a
+  12 cm palm added, 8 cm; only with the knee also folding to a person's 2.6 rad (here 2.4)
+  does the gap close to 3.5 cm. The body was tried with the 2.1 rad hip: walking, stopping
+  and kneeling unchanged, rising from crouches worse (88 of 96 against 92), so it was left at
+  1.8. Moving the weight from hands to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
   181).
 - The planar get-up (`env::Task::GetUp`, up from 23 of 24 falls) driving the 3D body's
   forward-plane joints, as the planar walk drives the 3D walk, the sideways joints held
   straight: up from none of the 24 3D falls. It gets up by rolling over its head (the feet
   0.5-0.8 m above the hips), which the plane holds upright and 3D tips over sideways.
 
-What is left: a kneeling route (kneeling upright, one foot forward flat, rising off it), which
-stays still throughout but needs balance on one knee; or a hip that bends as far as a
-person's, which would change the body every policy here was trained on.
+From kneeling it now stands (above), so what is missing is getting from lying to kneeling. A
+scripted crawl (joint targets eased between keyframes: hands under the shoulders, push up
+onto hands and knees, sit back onto the heels, then the rise) does not do it. From lying
+face down, with the arms as weak as the walk's (proportional gain 150) the torso never comes
+up off the hands, and with them stronger (400) it reaches kneeling and rises, but standing
+on the tops of its feet: dragged under it, each foot had rolled half a turn, which the
+body's unlimited foot roll allows. From a forward fall onto its hands it does stand, once,
+in one scripted case. A rise from the floor wants the foot's roll limited as a person's is,
+a controller that keeps the feet sole-down while it crawls, not keyframes, and to go by way
+of kneeling, since hands to a squat is out of reach (above).
 
 ## Car
 
