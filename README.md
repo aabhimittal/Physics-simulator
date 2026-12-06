@@ -420,11 +420,41 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: it cannot stop, and it can get up only from a crouch (knocked flat, it goes limp).
-Both were tried at length.
+Limits: once stopped it cannot walk on, and it can get up only from a crouch (knocked flat,
+it goes limp). Both were tried at length.
 
-**Stopping.** Standing is there (`walker3d::stand`), and from rest it holds, but asked to
-stop it falls within two seconds. It stops at the footfall the planar walker would stop on,
+**Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
+in the stride each, it stood 5 s (and stood still) after 42 of 48 stops
+(`the_3d_walker_stops_and_stands_still`). Each foot leaning on its own ankle, it had fallen
+after every one, within about 2 s. What did it is standing on two feet as one support
+(`walker3d::share`), the way a humanoid robot balances: the floor's push on the body is put
+where it drives the capture point (where the body would come to rest, `com + v/ω`) back to
+the middle of the feet, anywhere in the outline of both soles, by sharing the weight between
+them, and each foot's share (a force at a point on its sole) becomes its leg's joint torques
+through the leg's Jacobian. The stop needs nothing else: the same footfall, the same planar
+rule for when.
+
+- Two details mattered. Holding the hip at the height it stopped at, not straightening the
+  knees on top of supporting the weight, which bounced both feet off the floor. And how hard
+  the capture point is pulled back: pushing from half its distance beyond it, not its full
+  distance (37 of 48). Commanding the push up to a centimetre past the soles' edges gained at
+  most one more.
+- Waiting to stop until the capture point is inside the soles' outline (some of the stops
+  that fail begin with it 6 to 40 cm outside) made no difference with 5 cm to spare (42 or
+  43 of 48, as without) and was worse with none (37): the walk carrying on with no speed
+  asked is no safer than the stop.
+- The 6 that fall: in each, a foot rolls up onto its toes (the rear one pushing off, as in
+  walking, or the front one before it is flat), and the body is driven on. A spring holding
+  the feet flat made it worse either way round (in an earlier version, 5 and 0 of 24 where
+  it stood 14).
+- Walking on from where it stopped does not work yet: 0 of 8, falling within 1-2 s. Its
+  step-off from standing is the one for feet together (weight slid over one foot, the other
+  lifted), and stopped, its feet are a stride or a hip's width and more apart; the slide
+  then bounces it off the floor. Keeping the stand's pose in step with the legs, or setting
+  off straight into the walk when a stride apart, did not help.
+
+Before this, what was tried, with each foot leaning on its own ankle: asked to stop it fell
+within two seconds. It stops at the footfall the planar walker would stop on,
 which at its slowest pace lands 36 cm out to the side (catching 0.4 m/s of sway) and 58 cm
 ahead of the other, the body still moving 0.6 m/s: the centre of mass is then 12-23 cm from
 either foot, far past the 4.5 cm a foot can push back over, so there is no foot to make a
@@ -470,9 +500,10 @@ carries on. What was tried:
   stepping in beside the front one (on one foot the body drifted outward). The old stop: none
   (falling 0.6-2 s after stopping).
 
-Each change has moved the numbers a little and none past falling. What it seems to lack is
-balance on two staggered feet as such: placing the centre of pressure anywhere in their
-outline by sharing the weight between them, rather than each ankle leaning on its own.
+Each change moved the numbers a little and none past falling. What it lacked was balance on
+two staggered feet as such: placing the centre of pressure anywhere in their outline by
+sharing the weight between them, rather than each ankle leaning on its own. That is
+`walker3d::share`, above.
 
 **Getting up.** `env::Task::GetUp3d` is the planar get-up turned 3D: a target for each of its
 16 motors, from 24 falls made by shoving it every way while walking. Its falls end any way up
