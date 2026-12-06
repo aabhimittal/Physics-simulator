@@ -916,6 +916,39 @@ fn the_3d_walker_stops_and_stands_still() {
 }
 
 #[test]
+fn the_3d_walker_rises_from_kneeling() {
+    // Kneeling upright, facing any way: on one knee with the other foot forward flat, and on
+    // both knees with the feet tucked under (shins level, which only works because the body's
+    // ankles have no limits). `walker3d::begin_rise` brings it up to stand.
+    use physics_simulator::walker3d::{self, LEGS};
+    let level = -std::f64::consts::FRAC_PI_2; // a shin lying level behind its knee
+    // Each leg's thigh angle in the world (forward) and knee.
+    let one_knee = [(1.205, -2.036), (0.0, level)];
+    let both_knees = [(level + 2.4, -2.4); 2];
+    for (name, legs) in [("one knee", one_knee), ("both knees", both_knees)] {
+        for facing in [0.0, -2.0, 1.0] {
+            let mut r = walker3d::walker3d_standing();
+            for (leg, (thigh, knee)) in LEGS.into_iter().zip(legs) {
+                r.q[leg + 2] = thigh;
+                r.q[leg + 3] = knee;
+                r.q[leg + 4] = -(thigh + knee); // feet flat
+            }
+            r.q[3] = facing;
+            r.q[1] -= walker3d::lowest(&r) - 0.001;
+            walker3d::begin_rise(&mut r);
+            for _ in 0..360 {
+                r.step(DT, 16);
+            }
+            assert!(
+                walker3d::is_standing(&r),
+                "fell rising from {name}, facing {facing}: hips {:.2} m up",
+                r.q[1]
+            );
+        }
+    }
+}
+
+#[test]
 fn the_3d_walker_rises_from_a_crouch_and_stands() {
     // From a crouch, shallow to deep, feet flat and the body nearly still, facing any way,
     // `walker3d::begin_rise` brings it up and hands it to the walker's standing balance.
