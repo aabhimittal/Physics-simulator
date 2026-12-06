@@ -569,11 +569,14 @@ with the torso upright. Getting from lying to a crouch is what remains, and why 
 
 - The captures, where the imitation fails (about 40% through), pop from kneeling, shins on
   the floor and feet behind, to a squat in 0.3 s. That is no slip of the policy: this body
-  has no still way from hands to feet. Its hip bends at most 1.8 rad (103°; people about
-  120°), so with the hands on the floor (the torso near level) the thighs cannot come
-  forward over the feet, and in the deepest squat that keeps the weight over flat feet the
-  shoulders are a metre up and the hands cannot reach the floor. Moving the weight from hands
-  to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
+  has no still way from hands to feet: in the deepest squat that keeps the weight over flat
+  feet, its hands (the wrist end of the forearm) stay 27 cm off the floor. Not only the hip
+  is to blame (it bends at most 1.8 rad, 103°; people about 120°). Searched over every such
+  squat, the hip let bend to a person's 2.1 rad still leaves the wrists 20 cm up, and with a
+  12 cm palm added, 8 cm; only with the knee also folding to a person's 2.6 rad (here 2.4)
+  does the gap close to 3.5 cm. The body was tried with the 2.1 rad hip: walking, stopping
+  and kneeling unchanged, rising from crouches worse (88 of 96 against 92), so it was left at
+  1.8. Moving the weight from hands to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
   181).
 - The planar get-up (`env::Task::GetUp`, up from 23 of 24 falls) driving the 3D body's
   forward-plane joints, as the planar walk drives the 3D walk, the sideways joints held
@@ -588,7 +591,8 @@ up off the hands, and with them stronger (400) it reaches kneeling and rises, bu
 on the tops of its feet: dragged under it, each foot had rolled half a turn, which the
 body's unlimited foot roll allows. From a forward fall onto its hands it does stand, once,
 in one scripted case. A rise from the floor wants the foot's roll limited as a person's is,
-and a controller that keeps the feet sole-down while it crawls, not keyframes.
+a controller that keeps the feet sole-down while it crawls, not keyframes, and to go by way
+of kneeling, since hands to a squat is out of reach (above).
 
 ## Car
 
