@@ -916,6 +916,42 @@ fn the_3d_walker_stops_and_stands_still() {
 }
 
 #[test]
+fn the_3d_walker_gets_up_from_lying_face_down() {
+    // Lying face down, `walker3d::begin_get_up` crawls onto hands and knees, sits back to
+    // kneel and rises: from lying flat facing any way, and from most of the falls that ended
+    // face down.
+    use physics_simulator::walker3d::{self, TORSO};
+    for facing in [0.0, -2.0, 1.0, 2.5] {
+        let mut r = walker3d::walker3d_standing();
+        r.q[TORSO] = -std::f64::consts::FRAC_PI_2;
+        r.q[3] = facing;
+        r.q[1] -= walker3d::lowest(&r) - 0.002;
+        walker3d::begin_get_up(&mut r);
+        for _ in 0..16 * 60 {
+            r.step(DT, 16);
+        }
+        assert!(
+            walker3d::is_standing(&r),
+            "lying facing {facing}, did not get up"
+        );
+    }
+    let face_down = [0, 3, 4, 7, 9, 11, 15, 16, 18]; // of `fallen_poses`
+    let up = face_down
+        .iter()
+        .filter(|&&i| {
+            let mut r = walker3d::walker3d_standing();
+            r.q = walker3d::fallen_poses()[i].clone();
+            walker3d::begin_get_up(&mut r);
+            for _ in 0..16 * 60 {
+                r.step(DT, 16);
+            }
+            walker3d::is_standing(&r)
+        })
+        .count();
+    assert!(up >= 6, "got up from {up} of the 9 face-down falls");
+}
+
+#[test]
 fn the_3d_walker_rises_from_kneeling() {
     // Kneeling upright, facing any way: on one knee with the other foot forward flat, and on
     // both knees with the feet tucked under (shins level, which only works because the body's
