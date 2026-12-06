@@ -282,7 +282,7 @@ pub fn drive3d(r: &mut Robot) {
         match step_off {
             Some((side, true)) => balance(r, &frames, side, &mut torque),
             Some((side, false)) => stand(r, &frames, Some(side), &mut torque),
-            None => stand(r, &frames, None, &mut torque),
+            None => share(r, &frames, &mut torque),
         }
         for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
             r.ctrl[i] = t / r.links[i].gear;
@@ -474,6 +474,88 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: Option<usize>, torque: &
         torque[leg] = -0.5 * pd(roll, qd[ROLL], 0.0, 600.0) + slide;
         torque[leg + TWIST] = -0.5 * pd(yaw, qd[YAW], 0.0, 300.0);
         torque[leg + FOOT] = pd(q[leg + FOOT], qd[leg + FOOT], -(roll + q[leg]), 150.0);
+    }
+    for shoulder in ARMS {
+        torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);
+        torque[shoulder + 1] = pd(q[shoulder + 1], qd[shoulder + 1], 0.2, 30.0);
+    }
+}
+
+/// Standing on two feet as one support, as it does once stopped: the floor's push on the body
+/// is placed where it drives the capture point (`com + v/ω`, where the body would come to rest
+/// over a pivot) back to the middle of the feet, anywhere in the outline of both soles, and
+/// shared between the feet to put it there. Each foot's share, a force at a point on its sole,
+/// becomes its leg's joint torques through the leg's Jacobian; the hips also hold the torso
+/// upright, level and facing ahead, each in proportion to the weight its leg bears, and the
+/// hip is held at the height it stopped at. (`stand` leans each foot on its own ankle and
+/// slides the pelvis with the hips, which cannot hold a body still moving over feet a stride
+/// apart: stopping, it fell every time.)
+fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
+    let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
+    let yaw = off_course(r).2;
+    let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
+    let mass: f64 = r.links.iter().map(|l| l.mass).sum();
+    let (com, com_vel) = centre_of_mass(r, frames);
+    // On the floor, along and across the heading.
+    let (f, l) = axes(r.heading);
+    let flat = |v: Vec3| (v.x * f.0 + v.z * f.1, v.x * l.0 + v.z * l.1);
+    let world = |(a, c): (f64, f64)| Vec3::new(a * f.0 + c * l.0, 0.0, a * f.1 + c * l.1);
+    let soles = LEGS.map(|leg| flat(frames[leg + FOOT].0 + frames[leg + FOOT].1 * Vec3::X * 0.05));
+    let floor = r.floor_height(com.x);
+    let omega2 = 9.81 / (com.y - floor).max(0.3);
+    let (c, v) = (flat(com), flat(com_vel));
+    let capture = (c.0 + v.0 / omega2.sqrt(), c.1 + v.1 / omega2.sqrt());
+    let middle = (
+        (soles[0].0 + soles[1].0) / 2.0,
+        (soles[0].1 + soles[1].1) / 2.0,
+    );
+    // Pushing from beyond the capture point moves it away from that point, at ω times the
+    // gap: half its distance from the middle.
+    let want = (
+        capture.0 + 0.5 * (capture.0 - middle.0),
+        capture.1 + 0.5 * (capture.1 - middle.1),
+    );
+    // Both soles' outline is one sole (±11 cm along, ±4.5 cm across) swept along the line
+    // between their middles: the share `w` on foot 0 whose point on that line leaves `want`
+    // nearest inside a sole about it, and the point there, `local`, the same in each sole.
+    let (mut best, mut w, mut local) = ((f64::INFINITY, 0.0), 0.5, (0.0, 0.0));
+    for k in 0..=20 {
+        let s = k as f64 / 20.0;
+        let on = (
+            s * soles[0].0 + (1.0 - s) * soles[1].0,
+            s * soles[0].1 + (1.0 - s) * soles[1].1,
+        );
+        let off = (
+            (want.0 - on.0).clamp(-0.11, 0.11),
+            (want.1 - on.1).clamp(-0.045, 0.045),
+        );
+        // Ties (inside several) go to the share nearest even.
+        let miss = (
+            (want.0 - on.0 - off.0).hypot(want.1 - on.1 - off.1),
+            (s - 0.5).abs(),
+        );
+        if miss < best {
+            (best, w, local) = (miss, s, off);
+        }
+    }
+    let at = (
+        w * soles[0].0 + (1.0 - w) * soles[1].0 + local.0,
+        w * soles[0].1 + (1.0 - w) * soles[1].1 + local.1,
+    );
+    // The pendulum's push from there, and enough up to hold the hip's height.
+    let push = world(((c.0 - at.0) * omega2, (c.1 - at.1) * omega2)) * mass
+        + Vec3::Y * mass * (9.81 + 40.0 * (r.held[1] - q[1]) - 12.0 * qd[1]);
+    for (k, leg) in LEGS.into_iter().enumerate() {
+        let share = [w, 1.0 - w][k];
+        let point = world((soles[k].0 + local.0, soles[k].1 + local.1)) + Vec3::Y * floor;
+        for j in leg..=leg + FOOT {
+            let (o, rot) = frames[j];
+            let axis = rot * r.links[j].axis;
+            torque[j] = -axis.dot((point - o).cross(push * share)) - 2.0 * qd[j];
+        }
+        torque[leg + THIGH] -= share * pd(pitch, qd[TORSO], 0.0, 600.0);
+        torque[leg] -= share * pd(roll, qd[ROLL], 0.0, 600.0);
+        torque[leg + TWIST] -= share * pd(yaw, qd[YAW], 0.0, 300.0);
     }
     for shoulder in ARMS {
         torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);

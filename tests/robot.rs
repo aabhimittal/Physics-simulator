@@ -878,6 +878,44 @@ fn captured_get_ups_start_lying_and_end_standing() {
 }
 
 #[test]
+fn the_3d_walker_stops_and_stands_still() {
+    // Walking at 0.7 to 1.0 m/s, then asked to stop: it stops at a footfall, its feet a
+    // stride apart and the body still moving, and stands on both as one support
+    // (`walker3d::share`), coming to rest. Each pace from two points of the stride; a pass is
+    // 5 s standing, still at the end. (Leaning each foot on its own ankle, it fell within 2 s
+    // every time; sharing the weight, it stood in 42 of 48 such stops.)
+    use physics_simulator::walker3d::{self, ROLL, TORSO};
+    let mut stood = 0;
+    for pace in [0.7, 0.8, 0.9, 1.0] {
+        for k in [0, 6] {
+            let mut r = walker3d::walker3d_in_stride(pace, 0.3 + 0.06 * k as f64);
+            r.controller = Some(walker3d::mimic3d);
+            let mut stopped = None;
+            let mut up = true;
+            for frame in 0..(14.0 / DT) as usize {
+                if frame == 240 + 5 * k {
+                    r.command = 0.0;
+                }
+                r.step(DT, 16);
+                if stopped.is_none() && r.memory[4] == 1.0 {
+                    stopped = Some(r.time);
+                }
+                up &= r.q[1] > 0.7 && r.q[TORSO].abs() < 0.6 && r.q[ROLL].abs() < 0.6;
+                if !up || stopped.is_some_and(|t| r.time > t + 5.0) {
+                    break;
+                }
+            }
+            let speed = r.qd[0].hypot(r.qd[2]);
+            println!("{pace} m/s, start {k}: stopped {stopped:?}, up {up}, {speed:.3} m/s");
+            if up && stopped.is_some() && speed < 0.05 {
+                stood += 1;
+            }
+        }
+    }
+    assert!(stood >= 7, "stood still after only {stood} of 8 stops");
+}
+
+#[test]
 fn the_3d_walker_rises_from_a_crouch_and_stands() {
     // From a crouch, shallow to deep, feet flat and the body nearly still, facing any way,
     // `walker3d::begin_rise` brings it up and hands it to the walker's standing balance.
