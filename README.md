@@ -454,10 +454,25 @@ carries on. What was tried:
   the old rule. Retrained on slow paces and stops, for up to 1.2M steps: it still fell at
   0.6 m/s within 5-7 s, and stood under 1.3 s after stopping.
 
-Each change to the walk below the policy, and each retraining, has moved the numbers a
-little and none past falling. The next step is likely a slow gait designed for itself (shorter,
-quicker, narrower steps, as people take) rather than the captured walk slowed and blended
-toward standing, before training stops again.
+- Looking for a place to stop at all. The planar rule stops once the capture point is
+  behind the front toe, which is all a body in the plane needs; in 3D it must also be inside
+  the outline of both feet. Walking at 0.7, 0.8 and 0.9 m/s, it is inside only for the first
+  1 to 3 frames after each footfall, by 1-5 cm, and outside, by up to 20 cm, for the rest of
+  each double support: the walk never offers a stance it can stop in, as walking needs the
+  weight to be on its way across. At the moment it stops, the centre of mass is still over
+  the rear foot sideways and nearly over the front one forward.
+- So a stopping step, landing under the sideways capture point instead of out past it (as a
+  walking step must, to turn the sway back), re-aimed every substep. In one run it came to rest
+  over the front foot, and fell later. Over 24 stops (0.7, 0.8, 0.9 m/s, from eight points in
+  the stride) it stood 5 s in none with `stand`; none with each ankle's torque capped where
+  the centre of pressure reaches the sole's edge (beyond, the foot tips onto its toes, which
+  `stand` did) and the torso held upright with the feet apart; and 1 with the rear foot then
+  stepping in beside the front one (on one foot the body drifted outward). The old stop: none
+  (falling 0.6-2 s after stopping).
+
+Each change has moved the numbers a little and none past falling. What it seems to lack is
+balance on two staggered feet as such: placing the centre of pressure anywhere in their
+outline by sharing the weight between them, rather than each ankle leaning on its own.
 
 **Getting up.** `env::Task::GetUp3d` is the planar get-up turned 3D: a target for each of its
 16 motors, from 24 falls made by shoving it every way while walking. Its falls end any way up
@@ -511,8 +526,24 @@ a million steps an hour), so two further pieces were built:
 Together: started 70% of the way through each capture, already crouching, the imitation
 policy hands over to the rise within a few frames and 4 of the 6 stand, the first 3D stands
 here from anything but standing. From the floor, none: the policy never gets both feet down
-with the torso upright. Getting from lying to a crouch is what remains, the part the planar
-get-up also found hardest.
+with the torso upright. Getting from lying to a crouch is what remains, and why it is hard:
+
+- The captures, where the imitation fails (about 40% through), pop from kneeling, shins on
+  the floor and feet behind, to a squat in 0.3 s. That is no slip of the policy: this body
+  has no still way from hands to feet. Its hip bends at most 1.8 rad (103°; people about
+  120°), so with the hands on the floor (the torso near level) the thighs cannot come
+  forward over the feet, and in the deepest squat that keeps the weight over flat feet the
+  shoulders are a metre up and the hands cannot reach the floor. Moving the weight from hands
+  to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
+  181).
+- The planar get-up (`env::Task::GetUp`, up from 23 of 24 falls) driving the 3D body's
+  forward-plane joints, as the planar walk drives the 3D walk, the sideways joints held
+  straight: up from none of the 24 3D falls. It gets up by rolling over its head (the feet
+  0.5-0.8 m above the hips), which the plane holds upright and 3D tips over sideways.
+
+What is left: a kneeling route (kneeling upright, one foot forward flat, rising off it), which
+stays still throughout but needs balance on one knee; or a hip that bends as far as a
+person's, which would change the body every policy here was trained on.
 
 ## Car
 
