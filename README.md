@@ -420,8 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: once stopped it cannot walk on, which was tried at length, and it gets up from lying
-face down, kneeling or a crouch, but mostly not from its back or a side.
+Limits: once stopped it cannot walk on, which was tried at length. It gets up from lying any
+way up, kneeling or a crouch.
 
 **Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
 in the stride each, it stood 5 s (and stood still) after 42 of 48 stops
@@ -607,8 +607,19 @@ the torso upright. Why following the captures from the floor is hard:
   96 noisy starts. Of the 24 recorded falls it stands from 13: 7 of the 9 that ended face
   down, and some on a side, which lying flat rolls onto the front. Without first lying flat,
   4 of 24: the keyframes were found from lying straight.
+- **Rolling over** (`walker3d::begin_get_up`, not face down). Lying on its back or a side, it
+  first rolls onto its front: three keyframes for every joint, both legs' sideways swing and
+  twist included, then easing straight. Its arms only swing forward and back, so they cannot
+  reach across; the roll comes from the legs and from an arm pressing into the floor. Found
+  by the same search over 16 noisy face-up starts (none rolled over at first, all 16 after
+  29 generations; of 48 it had not seen, 45 rolled over). The root's hinges are switched
+  clear of their lock as it passes over its side. A roll that leaves it not face down, or a
+  crawl that ends anywhere but kneeling upright, starts the get-up again. Within 30 s it
+  stands from lying face up facing any way and from 46 of 48 noisy face-up starts
+  (`the_3d_walker_gets_up_from_lying_on_its_back`), and from 23 of the 24 recorded falls,
+  any way up, with no simulation blow-ups. Without trying again, 21 of 24.
 
-What is left: rolling over from the back, and rising from a kneel that is not still. Started
+What is left: rising from a kneel that is not still. Started
 in kneels with each joint off a little and moving (up to 0.5 rad/s turning), 11 of 24 stand.
 In 1 of those 24 it falls after standing and, limp, the simulation blows up (the ankles have
 no limits and spin), which the falls test never hit.

@@ -1023,12 +1023,86 @@ const CRAWL: [(f64, [f64; 6]); 6] = [
 /// How long the kneel is held before rising, so the body is still.
 const KNEEL_HOLD: f64 = 1.0;
 
-/// Starts getting up from lying face down (`crawl`, then `rise`), facing the way it lies.
+/// Starts getting up from lying down (`roll` onto the front if need be, `crawl`, then `rise`),
+/// facing the way it lies.
 pub fn begin_get_up(r: &mut Robot) {
     set_chart(r, 0);
     r.adjust = vec![r.time];
     r.held = r.q.clone();
-    r.controller = Some(crawl);
+    // Not face down (the chest's forward axis pointing down): roll over first.
+    let face = (r.frames(&r.q)[TORSO].1 * Vec3::X).y;
+    r.controller = Some(if face > -0.6 { roll } else { crawl });
+}
+
+/// Rolling from the back or a side onto the front (`roll`): each keyframe is how long the
+/// move to it takes (s), then the right leg's hip sideways, twist, thigh, knee and ankle, the
+/// left leg's, and the right and left arms' shoulder and elbow; then it eases flat. Targets
+/// past a joint's range press it against its limit. Found as `CRAWL` was, over 16 noisy
+/// face-up starts facing four ways (none rolled over by hand, all 16 after 29 generations);
+/// of 48 it had not seen, 45 rolled over.
+const ROLL_OVER: [(f64, [f64; 14]); 3] = [
+    (
+        0.82,
+        [
+            -0.44, -2.15, 3.75, -0.4, -0.17, -1.24, 0.13, 1.71, -0.17, 2.01, -2.14, 0.25, 2.25,
+            0.44,
+        ],
+    ),
+    (
+        1.07,
+        [
+            -1.03, 1.23, 1.36, -2.54, 0.57, 0.89, 1.71, 1.08, -2.56, -0.55, -1.75, 0.51, -0.1, 0.31,
+        ],
+    ),
+    (
+        0.3,
+        [
+            0.08, 0.52, 1.06, 0.84, 1.41, -1.88, 1.43, 0.22, 1.49, -0.82, -0.45, -1.61, 0.29, -1.71,
+        ],
+    ),
+];
+/// The joints `ROLL_OVER`'s keyframes set, in order.
+const ROLL_JOINTS: [usize; 14] = [6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 18, 19, 20, 21];
+/// How long `roll` takes to ease flat, then how long it lies still before looking again.
+const ROLL_FLAT: f64 = 1.45;
+
+/// Rolling over (`ROLL_OVER`): every joint eased from where it started through the keyframes to
+/// lying straight, the root's hinges switched clear of their lock as it passes over its side.
+/// Then it gets up again (`begin_get_up`): face down, it crawls; if the roll did not take it
+/// over, it rolls again.
+fn roll(r: &mut Robot) {
+    keep_clear_of_lock(r);
+    let t = r.time - r.adjust[0];
+    let mut keys = vec![(0.0, r.held.clone())];
+    for (dt, targets) in ROLL_OVER {
+        let mut q = vec![0.0; r.q.len()];
+        for (j, v) in ROLL_JOINTS.into_iter().zip(targets) {
+            q[j] = v;
+        }
+        keys.push((keys.last().unwrap().0 + dt, q));
+    }
+    keys.push((keys.last().unwrap().0 + ROLL_FLAT, vec![0.0; r.q.len()]));
+    if t >= keys.last().unwrap().0 + 1.0 {
+        return begin_get_up(r);
+    }
+    let want = ease(&keys, t);
+    for (j, want) in want.into_iter().enumerate().skip(TORSO + 1) {
+        let kp = if j >= ARMS[0] { 128.95 } else { 602.69 };
+        r.ctrl[j] = (kp * (want - r.q[j]) - 0.1 * kp * r.qd[j]) / r.links[j].gear;
+    }
+}
+
+/// The pose at time `t` along keyframes (time, pose), eased between them, the last held.
+fn ease(keys: &[(f64, Vec<f64>)], t: f64) -> Vec<f64> {
+    let i = keys.iter().rposition(|(at, _)| *at <= t).unwrap();
+    match keys.get(i + 1) {
+        Some((next, b)) => {
+            let (at, a) = &keys[i];
+            let s = 0.5 - 0.5 * (std::f64::consts::PI * (t - at) / (next - at)).cos();
+            a.iter().zip(b).map(|(a, b)| a + (b - a) * s).collect()
+        }
+        None => keys[i].1.clone(),
+    }
 }
 
 /// Crawling from lying face down to kneeling: every joint eased (as `rise` eases the hips)
@@ -1036,7 +1110,8 @@ pub fn begin_get_up(r: &mut Robot) {
 /// pitch and keeping it level, each hip's sideways swing and twist held straight. Each foot's
 /// roll is held flat while crawling, then let go as it sits back: kneeling, the feet lie along
 /// the shins and the knees and feet close a loop through the floor, and a foot held at an
-/// angle fought it, rocking the body until it slid. Kneeling still, it rises (`begin_rise`).
+/// angle fought it, rocking the body until it slid. Kneeling still, it rises (`begin_rise`);
+/// not kneeling upright, it starts again.
 fn crawl(r: &mut Robot) {
     let t = r.time - r.adjust[0];
     let mut keys = vec![(0.0, r.held.clone())];
@@ -1056,17 +1131,14 @@ fn crawl(r: &mut Robot) {
     }
     let (sat, knelt) = (keys[5].0, keys[6].0);
     if t >= knelt + KNEEL_HOLD {
-        return begin_rise(r);
+        // Not kneeling upright (it fell back onto its face, or over): start again.
+        return if uprightness(r) > 0.9 {
+            begin_rise(r)
+        } else {
+            begin_get_up(r)
+        };
     }
-    let i = keys.iter().rposition(|(at, _)| *at <= t).unwrap();
-    let want: Vec<f64> = match keys.get(i + 1) {
-        Some((next, b)) => {
-            let (at, a) = &keys[i];
-            let s = 0.5 - 0.5 * (std::f64::consts::PI * (t - at) / (next - at)).cos();
-            a.iter().zip(b).map(|(a, b)| a + (b - a) * s).collect()
-        }
-        None => keys[i].1.clone(),
-    };
+    let want = ease(&keys, t);
     let pd = |j: usize, want: f64, kp: f64| kp * (want - r.q[j]) - 0.1 * kp * r.qd[j];
     let flat = 600.0 * ((knelt - t) / (knelt - sat)).clamp(0.0, 1.0);
     let mut torque = vec![0.0; r.q.len()];
