@@ -420,8 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: once stopped it cannot walk on, and it can get up only from a crouch or kneeling
-(knocked flat, it goes limp). Both were tried at length.
+Limits: once stopped it cannot walk on, which was tried at length, and it gets up from lying
+face down, kneeling or a crouch, but mostly not from its back or a side.
 
 **Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
 in the stride each, it stood 5 s (and stood still) after 42 of 48 stops
@@ -555,6 +555,16 @@ a million steps an hour), so two further pieces were built:
   other foot forward flat, and on both knees with the feet tucked under, shins level
   (`the_3d_walker_rises_from_kneeling`). Sitting back on tucked feet bends each ankle far
   further than a person's can; it works here only because the body's ankles have no limits.
+  While a shin still lies along the floor, its knee is held folded and its ankle stands the
+  shin up, and the share takes over as the shin rises (fully at 20° up), or as soon as the
+  other shin is steep (37°), since a foot is then under the body; the feet's roll is left
+  free only while both shins are low. A crouch's shins are steeper, so it never comes in
+  there. The share alone pushes as if the weight were on the sole, 40 cm behind the knee,
+  which only straightens the knee: with the knee on the floor that shoves the hips forward
+  onto the face. From the kneels the crawl below arrives at, the share alone stood 8 of 95.
+  Gating both legs on the steeper shin alone let the lagging leg's knee straighten (86 of
+  96 got up from lying, against 90), and gating each on its own shin alone failed on one
+  knee, its feet rolling over.
   In a grid of 96 crouches, also with feet staggered, the pelvis tilted or the deepest squat
   leaning far forward, 92 stood (the earlier rise, `stand`'s balance with the knees
   straightened on a schedule, 61). The rise's length matters: 1.5 s stood 72, 2 s 77, 2.5 s
@@ -563,9 +573,8 @@ a million steps an hour), so two further pieces were built:
 
 Together: started 70% of the way through each capture, already crouching, the imitation
 policy hands over to the rise within a few frames and 4 of the 6 stand (measured with the
-earlier rise, not re-run), the first 3D stands
-here from anything but standing. From the floor, none: the policy never gets both feet down
-with the torso upright. Getting from lying to a crouch is what remains, and why it is hard:
+earlier rise, not re-run). From the floor, none: the policy never gets both feet down with
+the torso upright. Why following the captures from the floor is hard:
 
 - The captures, where the imitation fails (about 40% through), pop from kneeling, shins on
   the floor and feet behind, to a squat in 0.3 s. That is no slip of the policy: this body
@@ -576,23 +585,33 @@ with the torso upright. Getting from lying to a crouch is what remains, and why 
   12 cm palm added, 8 cm; only with the knee also folding to a person's 2.6 rad (here 2.4)
   does the gap close to 3.5 cm. The body was tried with the 2.1 rad hip: walking, stopping
   and kneeling unchanged, rising from crouches worse (88 of 96 against 92), so it was left at
-  1.8. Moving the weight from hands to feet has to be a throw. Trained another 0.5M steps, the imitation's return fell (272 to
-  181).
+  1.8. Moving the weight from hands to feet has to be a throw. Trained another 0.5M steps,
+  the imitation's return fell (272 to 181).
 - The planar get-up (`env::Task::GetUp`, up from 23 of 24 falls) driving the 3D body's
   forward-plane joints, as the planar walk drives the 3D walk, the sideways joints held
   straight: up from none of the 24 3D falls. It gets up by rolling over its head (the feet
   0.5-0.8 m above the hips), which the plane holds upright and 3D tips over sideways.
 
-From kneeling it now stands (above), so what is missing is getting from lying to kneeling. A
-scripted crawl (joint targets eased between keyframes: hands under the shoulders, push up
-onto hands and knees, sit back onto the heels, then the rise) does not do it. From lying
-face down, with the arms as weak as the walk's (proportional gain 150) the torso never comes
-up off the hands, and with them stronger (400) it reaches kneeling and rises, but standing
-on the tops of its feet: dragged under it, each foot had rolled half a turn, which the
-body's unlimited foot roll allows. From a forward fall onto its hands it does stand, once,
-in one scripted case. A rise from the floor wants the foot's roll limited as a person's is,
-a controller that keeps the feet sole-down while it crawls, not keyframes, and to go by way
-of kneeling, since hands to a squat is out of reach (above).
+- **Getting up from lying face down** (`walker3d::begin_get_up`). So it goes by way of
+  kneeling: lie flat (1 s), hands under the shoulders, push up onto hands and knees, sit back
+  onto the heels, kneel upright on the feet tucked under, hold the kneel 1 s, then rise
+  (above). Every joint is eased between keyframes, the hips also holding the torso's pitch
+  and keeping it level. Written by hand, 8 of 24 noisy face-down starts (joints off by up to
+  0.1 rad, facing four ways) reached a still kneel, most falling back onto the face as they
+  sat back; an evolution search over the keyframes, their timing and the gains, scored on
+  those 24, found 24 within 4 generations, and on 96 starts it had not seen, 95 knelt. Each
+  foot's roll is held flat while crawling and let go as it sits back: kneeling, the feet lie
+  along the shins and the knees and feet close a loop through the floor, and a foot held at
+  an angle fought it, rocking the body by up to 0.4 rad and sliding it about. From lying flat
+  facing any way it stands up (`the_3d_walker_gets_up_from_lying_face_down`), and from 90 of
+  96 noisy starts. Of the 24 recorded falls it stands from 13: 7 of the 9 that ended face
+  down, and some on a side, which lying flat rolls onto the front. Without first lying flat,
+  4 of 24: the keyframes were found from lying straight.
+
+What is left: rolling over from the back, and rising from a kneel that is not still. Started
+in kneels with each joint off a little and moving (up to 0.5 rad/s turning), 11 of 24 stand.
+In 1 of those 24 it falls after standing and, limp, the simulation blows up (the ankles have
+no limits and spin), which the falls test never hit.
 
 ## Car
 

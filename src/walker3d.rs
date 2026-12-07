@@ -976,6 +976,119 @@ pub fn lowest(r: &Robot) -> f64 {
     low
 }
 
+/// Getting up from lying face down (`crawl`): each keyframe is how long the move to it takes
+/// (s), then the torso's pitch, each thigh's angle in the world (forward from hanging down),
+/// knee, ankle, shoulder and elbow. Hands under the shoulders; pushed up onto hands and knees;
+/// on all fours; sitting back; kneeling upright on the feet tucked flat under level shins.
+/// Found by an evolution search over 24 noisy face-down starts, facing four ways (from 8 of 24
+/// reaching a still kneel by hand to 24); on 96 starts it had not seen, 95 knelt.
+const CRAWL: [(f64, [f64; 6]); 6] = [
+    (
+        1.0,
+        [
+            -std::f64::consts::FRAC_PI_2,
+            -std::f64::consts::FRAC_PI_2,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        ],
+    ),
+    (
+        1.72,
+        [
+            -std::f64::consts::FRAC_PI_2,
+            -std::f64::consts::FRAC_PI_2,
+            0.0,
+            0.0,
+            1.97,
+            1.59,
+        ],
+    ),
+    (1.28, [-1.41, 1.07, -2.25, 0.96, 1.64, -0.11]),
+    (1.19, [-1.37, 1.37, -1.46, 1.53, 1.50, -0.18]),
+    (1.73, [-0.53, 0.79, -2.84, 1.88, 1.22, 0.0]),
+    (
+        1.81,
+        [
+            0.0,
+            2.4 - std::f64::consts::FRAC_PI_2,
+            -2.4,
+            std::f64::consts::FRAC_PI_2,
+            0.0,
+            0.2,
+        ],
+    ),
+];
+/// How long the kneel is held before rising, so the body is still.
+const KNEEL_HOLD: f64 = 1.0;
+
+/// Starts getting up from lying face down (`crawl`, then `rise`), facing the way it lies.
+pub fn begin_get_up(r: &mut Robot) {
+    set_chart(r, 0);
+    r.adjust = vec![r.time];
+    r.held = r.q.clone();
+    r.controller = Some(crawl);
+}
+
+/// Crawling from lying face down to kneeling: every joint eased (as `rise` eases the hips)
+/// from where it started through the `CRAWL` keyframes, the hips also holding the torso's
+/// pitch and keeping it level, each hip's sideways swing and twist held straight. Each foot's
+/// roll is held flat while crawling, then let go as it sits back: kneeling, the feet lie along
+/// the shins and the knees and feet close a loop through the floor, and a foot held at an
+/// angle fought it, rocking the body until it slid. Kneeling still, it rises (`begin_rise`).
+fn crawl(r: &mut Robot) {
+    let t = r.time - r.adjust[0];
+    let mut keys = vec![(0.0, r.held.clone())];
+    for (dt, [pitch, thigh, knee, ankle, shoulder, elbow]) in CRAWL {
+        let mut q = vec![0.0; r.q.len()];
+        q[TORSO] = pitch;
+        for leg in LEGS {
+            q[leg + THIGH] = thigh - pitch;
+            q[leg + KNEE] = knee;
+            q[leg + ANKLE] = ankle;
+        }
+        for arm in ARMS {
+            q[arm] = shoulder;
+            q[arm + 1] = elbow;
+        }
+        keys.push((keys.last().unwrap().0 + dt, q));
+    }
+    let (sat, knelt) = (keys[5].0, keys[6].0);
+    if t >= knelt + KNEEL_HOLD {
+        return begin_rise(r);
+    }
+    let i = keys.iter().rposition(|(at, _)| *at <= t).unwrap();
+    let want: Vec<f64> = match keys.get(i + 1) {
+        Some((next, b)) => {
+            let (at, a) = &keys[i];
+            let s = 0.5 - 0.5 * (std::f64::consts::PI * (t - at) / (next - at)).cos();
+            a.iter().zip(b).map(|(a, b)| a + (b - a) * s).collect()
+        }
+        None => keys[i].1.clone(),
+    };
+    let pd = |j: usize, want: f64, kp: f64| kp * (want - r.q[j]) - 0.1 * kp * r.qd[j];
+    let flat = 600.0 * ((knelt - t) / (knelt - sat)).clamp(0.0, 1.0);
+    let mut torque = vec![0.0; r.q.len()];
+    for leg in LEGS {
+        torque[leg] = pd(leg, 0.0, 600.0);
+        torque[leg + TWIST] = pd(leg + TWIST, 0.0, 600.0);
+        for j in [leg + THIGH, leg + KNEE, leg + ANKLE] {
+            torque[j] = pd(j, want[j], 441.0);
+        }
+        torque[leg + FOOT] = pd(leg + FOOT, 0.0, flat);
+        torque[leg + THIGH] -= 0.5 * pd(TORSO, want[TORSO], 585.0);
+        torque[leg] -= 0.5 * pd(ROLL, 0.0, 600.0);
+    }
+    for arm in ARMS {
+        torque[arm] = pd(arm, want[arm], 404.0);
+        torque[arm + 1] = pd(arm + 1, want[arm + 1], 404.0);
+    }
+    for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
+        r.ctrl[i] = t / r.links[i].gear;
+    }
+}
+
 /// How long standing up from a crouch or kneeling takes (`rise`), in seconds, and the hip
 /// height it rises to (legs straight it would be 0.935 m).
 const RISE_TIME: f64 = 2.5;
@@ -985,7 +1098,7 @@ const RISEN: f64 = 0.9;
 /// facing the way the body faces now.
 pub fn begin_rise(r: &mut Robot) {
     set_chart(r, 0);
-    r.adjust = vec![r.time, r.q[1]];
+    r.adjust = vec![r.time, r.q[1], r.q[LEGS[0] + KNEE], r.q[LEGS[1] + KNEE]];
     r.held = r.q.clone();
     steer(r, r.q[YAW]);
     r.controller = Some(rise);
@@ -1015,6 +1128,19 @@ fn rise(r: &mut Robot) {
     let frames = r.frames(&r.q);
     let mut torque = vec![0.0; r.q.len()];
     share(r, &frames, &mut torque);
+    let pd = |a: f64, rate: f64, want: f64, kp: f64| kp * (want - a) - 0.1 * kp * rate;
+    // Kneeling with both shins along the floor, no foot is under the body yet, and the share's
+    // push, as if on the soles, only straightened the knees, which with the knees on the
+    // floor shoves the hips forward onto the face. Instead the knees stay folded and the
+    // ankles stand the shins up, the feet's roll left free; the share takes over each leg as
+    // its shin rises (fully at 20° up), or once the other shin is steep (37°): a foot is then
+    // under the body. On one knee or crouching, a shin is already steep and the share has it
+    // all; the feet's roll goes back to it as the steeper shin rises.
+    let steep = LEGS
+        .map(|leg| -(frames[leg + ANKLE].0 - frames[leg + KNEE].0).normalize().y)
+        .into_iter()
+        .fold(f64::NEG_INFINITY, f64::max);
+    let w = (3.0 * steep).clamp(0.0, 1.0);
     // Each hip's sideways swing and twist held near straight: folded deep, a leg is light and
     // the weight not yet on its foot, and its share's torques there swung it in and rolled the
     // foot onto its side.
@@ -1022,6 +1148,15 @@ fn rise(r: &mut Robot) {
         for j in [leg, leg + TWIST] {
             torque[j] += -1000.0 * r.q[j] - 100.0 * r.qd[j];
         }
+        let fold = r.adjust[2 + (leg == LEGS[1]) as usize];
+        let hold = pd(r.q[leg + KNEE], r.qd[leg + KNEE], fold, 600.0);
+        let lift = pd(r.q[leg + ANKLE], r.qd[leg + ANKLE], 0.8, 600.0);
+        let own = (-3.0 * (frames[leg + ANKLE].0 - frames[leg + KNEE].0).normalize().y)
+            .max(5.0 * (steep - 0.4))
+            .clamp(0.0, 1.0);
+        torque[leg + KNEE] = own * torque[leg + KNEE] + (1.0 - own) * hold;
+        torque[leg + ANKLE] = own * torque[leg + ANKLE] + (1.0 - own) * lift;
+        torque[leg + FOOT] = w * torque[leg + FOOT] - (1.0 - w) * 10.0 * r.qd[leg + FOOT];
     }
     for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
         r.ctrl[i] = t / r.links[i].gear;
