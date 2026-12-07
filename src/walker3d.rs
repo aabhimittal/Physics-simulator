@@ -238,6 +238,9 @@ pub fn mimic3d(r: &mut Robot) {
 /// forward-plane joints; sideways balance, turning and the feet's roll by `sideways`. Asked to
 /// walk from standing, it stands on one foot before stepping off (`lift_off`).
 pub fn drive3d(r: &mut Robot) {
+    if uprightness(r) < 0.5 {
+        return limp(r); // knocked over, as in `mimic3d`: else nothing keeps the root clear of its lock
+    }
     let mut planar = r
         .shadow
         .take()

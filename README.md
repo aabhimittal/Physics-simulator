@@ -420,7 +420,8 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: once stopped it cannot walk on, which was tried at length. It gets up from lying any
+Limits: its stops stand on a foot turned over (see Stopping), and once stopped it cannot walk
+on, which was tried at length. It gets up from lying any
 way up, kneeling or a crouch.
 
 **Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
@@ -447,6 +448,14 @@ rule for when.
   walking, or the front one before it is flat), and the body is driven on. A spring holding
   the feet flat made it worse either way round (in an earlier version, 5 and 0 of 24 where
   it stood 14).
+- Its feet do not stay sole down, so the 42 is not a stop a body could make. The ankles and
+  feet's roll have no limits, and in every one of the 48 stops a foot turns over (ankle past
+  -1.2 rad or the foot's roll past 1 rad; mostly upside down, the ankle near -3.4), each
+  stop that stands included: the shared push through the ankle, meant for a flat sole,
+  rolls a foot that is on its toes or edge on over. With ankle limits (-1.2 to 2.2) and the
+  feet's roll within ±0.8, 3 of 48 stand; turning a tipped foot back flat instead of pushing
+  through it, 12, the rest falling sideways over the rear foot, which stopped a stride
+  behind cannot be flat. Holding the feet flat with no push through the ankles, none.
 - Walking on from where it stopped does not work yet: 0 of 8, falling within 1-2 s. Its
   step-off from standing is the one for feet together (weight slid over one foot, the other
   lifted), and stopped, its feet are a stride or a hip's width and more apart; the slide
@@ -621,8 +630,12 @@ the torso upright. Why following the captures from the floor is hard:
 
 What is left: rising from a kneel that is not still. Started
 in kneels with each joint off a little and moving (up to 0.5 rad/s turning), 11 of 24 stand.
-In 1 of those 24 it falls after standing and, limp, the simulation blows up (the ankles have
-no limits and spin), which the falls test never hit.
+The 13 that do not never leave the floor: their hips drift forward off the heels onto the
+knees, which the ankles then cannot lift, and the hand-over to walking, at hip height 0.45,
+throws them over; those that stand sit back over their heels. In 1 of the 24 the simulation
+used to blow up. Risen, it balances under `drive3d`, which, knocked over, kept driving as if
+upright, so nothing kept the root clear of its lock; it now goes limp, as when walking
+(`the_3d_walker_knocked_over_while_standing_goes_limp`).
 
 ## Car
 

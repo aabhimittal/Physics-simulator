@@ -996,6 +996,35 @@ fn the_3d_walker_gets_up_from_lying_face_down() {
 }
 
 #[test]
+fn the_3d_walker_knocked_over_while_standing_goes_limp() {
+    // Standing under `drive3d` (as a rise leaves it), it is shoved over sideways. It used to
+    // keep driving as if upright, so nothing kept the root clear of its lock, and after one
+    // such fall from a rise the simulation blew up.
+    use physics_simulator::walker3d::{self, ROLL};
+    for push in [-6.0, -4.0, 4.0, 6.0] {
+        let mut r = walker3d::walker3d_standing();
+        r.qd[ROLL] = push;
+        for _ in 0..(6.0 / DT) as usize {
+            r.step(DT, 16);
+        }
+        assert!(
+            walker3d::uprightness(&r) < 0.5,
+            "shoved at {push} rad/s, it stayed up"
+        );
+        assert!(
+            r.ctrl.iter().all(|&c| c == 0.0),
+            "shoved over at {push} rad/s, it still drives its joints"
+        );
+        assert!(
+            r.q.iter()
+                .chain(&r.qd)
+                .all(|v| v.is_finite() && v.abs() < 1e3),
+            "shoved at {push} rad/s, the simulation blew up"
+        );
+    }
+}
+
+#[test]
 fn the_3d_walker_rises_from_kneeling() {
     // Kneeling upright, facing any way: on one knee with the other foot forward flat, and on
     // both knees with the feet tucked under (shins level, which only works because the body's
