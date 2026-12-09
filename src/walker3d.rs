@@ -128,10 +128,10 @@ fn body() -> Robot {
         links.push(motor(
             joint(hip + KNEE, Vec3::Z, Vec3::Y * -0.42),
             200.0,
-            None,
+            Some((-1.2, 2.2)),
         ));
-        // No ankle limits: the foot is so light that a stiff limit makes RK4 blow up at this
-        // step; the controller keeps it in range, as in the planar walker.
+        // The foot's roll and the ankle limited, as a foot is: without, a foot pushed on while
+        // on its toe or edge rolled over, and the body stood on its top.
         links.push(motor(
             Link::new(
                 Some(hip + ANKLE),
@@ -143,7 +143,7 @@ fn body() -> Robot {
                 1.0,
             ),
             150.0,
-            None,
+            Some((-0.8, 0.8)),
         ));
     }
     for side in [1.0, -1.0] {
@@ -285,7 +285,7 @@ pub fn drive3d(r: &mut Robot) {
         match step_off {
             Some((side, true)) => balance(r, &frames, side, &mut torque),
             Some((side, false)) => stand(r, &frames, side, &mut torque),
-            None => share(r, &frames, &mut torque),
+            None => close(r, &frames, &mut torque),
         }
         for (i, t) in torque.iter().enumerate().skip(TORSO + 1) {
             r.ctrl[i] = t / r.links[i].gear;
@@ -486,7 +486,7 @@ fn stand(r: &Robot, frames: &[(Vec3, crate::Quat)], on: usize, torque: &mut [f64
 /// hip is held at its target height (where it stopped, or rising: `rise`). (`stand` leans
 /// each foot on its own ankle and slides the pelvis with the hips, which cannot hold a body
 /// still moving over feet a stride apart: stopping, it fell every time.)
-fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
+fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], onto: Option<usize>, torque: &mut [f64]) {
     let (q, qd, pitch, roll) = (&r.q, &r.qd, r.q[TORSO], r.q[ROLL]);
     let yaw = off_course(r).2;
     let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
@@ -501,10 +501,22 @@ fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
     let omega2 = 9.81 / (com.y - floor).max(0.3);
     let (c, v) = (flat(com), flat(com_vel));
     let capture = (c.0 + v.0 / omega2.sqrt(), c.1 + v.1 / omega2.sqrt());
-    let middle = (
-        (soles[0].0 + soles[1].0) / 2.0,
-        (soles[0].1 + soles[1].1) / 2.0,
-    );
+    let middle = match onto {
+        // Onto foot `k`: along the line from the other sole to its sole (the only way the
+        // body stays over the two soles' outline), a little ahead of the capture point.
+        Some(k) => {
+            let (a, b) = (soles[1 - k], soles[k]);
+            let d = (b.0 - a.0, b.1 - a.1);
+            let len = d.0.hypot(d.1).max(1e-6);
+            let s = (((capture.0 - a.0) * d.0 + (capture.1 - a.1) * d.1) / len + 0.05) / len;
+            let s = s.clamp(0.0, 1.0);
+            (a.0 + s * d.0, a.1 + s * d.1)
+        }
+        None => (
+            (soles[0].0 + soles[1].0) / 2.0,
+            (soles[0].1 + soles[1].1) / 2.0,
+        ),
+    };
     // Pushing from beyond the capture point moves it away from that point, at ω times the
     // gap: half its distance from the middle.
     let want = (
@@ -548,6 +560,16 @@ fn share(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
             let (o, rot) = frames[j];
             let axis = rot * r.links[j].axis;
             torque[j] = -axis.dot((point - o).cross(push * share)) - 2.0 * qd[j];
+        }
+        // The push holds only while the sole is down flat: asked more of the ankle than the
+        // foot can bear, it tips onto an edge and, the push kept up, rolls on over. Tipped,
+        // it is turned back flat instead.
+        let up = frames[leg + FOOT].1 * Vec3::Y;
+        let tipped = ((up.y.clamp(-1.0, 1.0).acos() - 0.25) / 0.15).clamp(0.0, 1.0);
+        for j in [leg + ANKLE, leg + FOOT] {
+            let axis = frames[j].1 * r.links[j].axis;
+            let flat = 300.0 * axis.dot(up.cross(Vec3::Y)) - 30.0 * qd[j];
+            torque[j] = (1.0 - tipped) * torque[j] + tipped * flat;
         }
         torque[leg + THIGH] -= share * pd(pitch, qd[TORSO], 0.0, 600.0);
         torque[leg] -= share * pd(roll, qd[ROLL], 0.0, 600.0);
@@ -680,6 +702,58 @@ fn balance(r: &Robot, frames: &[(Vec3, crate::Quat)], side: usize, torque: &mut 
         torque[shoulder] = pd(q[shoulder], qd[shoulder], 0.0, 60.0);
         torque[shoulder + 1] = pd(q[shoulder + 1], qd[shoulder + 1], 0.2, 30.0);
     }
+}
+
+/// Stopped with the feet a stride apart: a closing step. Braking onto the front foot (`share`,
+/// driving the capture point along the line between the soles to it, while the hips slide the
+/// pelvis toward it: the share's own push, the feet and legs a closed loop, barely moved the
+/// weight sideways), then, once the forward motion is braked, standing on it (`balance`) while
+/// the rear foot is lifted, carried up beside it and put down, the knee straightening as the gap
+/// closes. Feet side by side, `share`. Waiting to be over the front foot sideways first did
+/// worse: the rear foot, lifted, lands where the body drifts, as in walking.
+fn close(r: &Robot, frames: &[(Vec3, crate::Quat)], torque: &mut [f64]) {
+    let (f, l) = axes(r.heading);
+    let along = |v: Vec3| v.x * f.0 + v.z * f.1;
+    let across = |v: Vec3| v.x * l.0 + v.z * l.1;
+    let pd = |angle: f64, rate: f64, want: f64, kp: f64| kp * (want - angle) - 0.1 * kp * rate;
+    let ankles = LEGS.map(|leg| frames[leg + FOOT].0);
+    let front = (along(ankles[1]) > along(ankles[0])) as usize;
+    let swing = LEGS[1 - front];
+    let gap = along(ankles[front] - ankles[1 - front]);
+    let lifted = sole(r, frames, swing + FOOT);
+    if gap < 0.06 && lifted < 0.01 {
+        return share(r, frames, None, torque);
+    }
+    let (com, com_vel) = centre_of_mass(r, frames);
+    let off = com - ankles[front];
+    let braked = (-0.03..0.1).contains(&along(off))
+        && along(com_vel).abs() < 0.1
+        && across(off).abs() < 0.08
+        && across(com_vel).abs() < 0.15;
+    if !braked && lifted < 0.01 {
+        share(r, frames, Some(front), torque);
+        let centre = (ankles[0] + ankles[1]) / 2.0;
+        let slide = slide(r, across(off), across(com - centre), across(com_vel));
+        for leg in LEGS {
+            torque[leg] = -0.5 * pd(r.q[ROLL], r.qd[ROLL], 0.0, 600.0) + slide;
+        }
+        return;
+    }
+    balance(r, frames, front, torque);
+    // The swing thigh at the angle that puts the foot beside the stance foot: the leg's reach
+    // forward, 0.44 sin θ + 0.42 sin(θ+κ), is one sinusoid R sin(θ+φ).
+    let (q, qd, pitch) = (&r.q, &r.qd, r.q[TORSO]);
+    let bend = -(gap / 0.1).clamp(0.0, 1.0);
+    let (re, im) = (0.44 + 0.42 * bend.cos(), 0.42 * bend.sin());
+    let reach = (along(ankles[front] - frames[swing + THIGH].0) / re.hypot(im)).clamp(-0.9, 0.9);
+    let thigh = reach.asin() - im.atan2(re);
+    torque[swing + THIGH] = pd(
+        pitch + q[swing + THIGH],
+        qd[TORSO] + qd[swing + THIGH],
+        thigh,
+        200.0,
+    );
+    torque[swing + KNEE] = pd(q[swing + KNEE], qd[swing + KNEE], bend, 150.0);
 }
 
 /// Centre of mass and its velocity.
@@ -1202,7 +1276,7 @@ fn rise(r: &mut Robot) {
     r.held[1] = low + (RISEN - low) * (0.5 - 0.5 * (std::f64::consts::PI * t).cos());
     let frames = r.frames(&r.q);
     let mut torque = vec![0.0; r.q.len()];
-    share(r, &frames, &mut torque);
+    share(r, &frames, None, &mut torque);
     let pd = |a: f64, rate: f64, want: f64, kp: f64| kp * (want - a) - 0.1 * kp * rate;
     // Kneeling with both shins along the floor, no foot is under the body yet, and the share's
     // push, as if on the soles, only straightened the knees, which with the knees on the
