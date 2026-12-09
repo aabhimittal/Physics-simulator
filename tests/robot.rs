@@ -916,6 +916,50 @@ fn the_3d_walker_stops_and_stands_still() {
 }
 
 #[test]
+fn the_3d_walker_gets_up_from_lying_on_its_back() {
+    // Lying face up, `walker3d::begin_get_up` rolls onto its front first, then crawls, kneels
+    // and rises (trying again if a roll or the crawl fails): from lying flat facing any way,
+    // and from the falls that ended face up.
+    use physics_simulator::robot::Robot;
+    use physics_simulator::walker3d::{self, TORSO};
+    let mut starts: Vec<Robot> = [0.0, -2.0, 1.0, 2.5]
+        .map(|facing| {
+            let mut r = walker3d::walker3d_standing();
+            r.q[TORSO] = std::f64::consts::FRAC_PI_2;
+            r.q[3] = facing;
+            r.q[1] -= walker3d::lowest(&r) - 0.002;
+            r
+        })
+        .into();
+    let face_up = [1, 2, 6, 8, 13, 20, 21, 22]; // of `fallen_poses`
+    starts.extend(face_up.map(|i| {
+        let mut r = walker3d::walker3d_standing();
+        r.q = walker3d::fallen_poses()[i].clone();
+        r
+    }));
+    let up: Vec<bool> = std::thread::scope(|s| {
+        let runs: Vec<_> = (starts.into_iter())
+            .map(|mut r| {
+                s.spawn(move || {
+                    walker3d::begin_get_up(&mut r);
+                    for _ in 0..30 * 60 {
+                        r.step(DT, 16);
+                    }
+                    walker3d::is_standing(&r)
+                })
+            })
+            .collect();
+        runs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(
+        up[..4].iter().all(|&u| u),
+        "lying face up, did not get up: {up:?}"
+    );
+    let falls = up[4..].iter().filter(|&&u| u).count();
+    assert!(falls >= 7, "got up from {falls} of the 8 face-up falls");
+}
+
+#[test]
 fn the_3d_walker_gets_up_from_lying_face_down() {
     // Lying face down, `walker3d::begin_get_up` crawls onto hands and knees, sits back to
     // kneel and rises: from lying flat facing any way, and from most of the falls that ended
@@ -949,6 +993,35 @@ fn the_3d_walker_gets_up_from_lying_face_down() {
         })
         .count();
     assert!(up >= 6, "got up from {up} of the 9 face-down falls");
+}
+
+#[test]
+fn the_3d_walker_knocked_over_while_standing_goes_limp() {
+    // Standing under `drive3d` (as a rise leaves it), it is shoved over sideways. It used to
+    // keep driving as if upright, so nothing kept the root clear of its lock, and after one
+    // such fall from a rise the simulation blew up.
+    use physics_simulator::walker3d::{self, ROLL};
+    for push in [-6.0, -4.0, 4.0, 6.0] {
+        let mut r = walker3d::walker3d_standing();
+        r.qd[ROLL] = push;
+        for _ in 0..(6.0 / DT) as usize {
+            r.step(DT, 16);
+        }
+        assert!(
+            walker3d::uprightness(&r) < 0.5,
+            "shoved at {push} rad/s, it stayed up"
+        );
+        assert!(
+            r.ctrl.iter().all(|&c| c == 0.0),
+            "shoved over at {push} rad/s, it still drives its joints"
+        );
+        assert!(
+            r.q.iter()
+                .chain(&r.qd)
+                .all(|v| v.is_finite() && v.abs() < 1e3),
+            "shoved at {push} rad/s, the simulation blew up"
+        );
+    }
 }
 
 #[test]
