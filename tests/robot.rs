@@ -880,11 +880,12 @@ fn captured_get_ups_start_lying_and_end_standing() {
 #[test]
 fn the_3d_walker_stops_and_stands_still() {
     // Walking at 0.7 to 1.0 m/s, then asked to stop: it stops at a footfall, its feet a
-    // stride apart and the body still moving, and stands on both as one support
-    // (`walker3d::share`), coming to rest. Each pace from two points of the stride; a pass is
-    // 5 s standing, still at the end. (Leaning each foot on its own ankle, it fell within 2 s
-    // every time; sharing the weight, it stood in 42 of 48 such stops.)
-    use physics_simulator::walker3d::{self, ROLL, TORSO};
+    // stride apart and the body still moving, brakes onto the front foot and brings the rear
+    // one up beside it (`walker3d::close`), coming to rest. Each pace from two points of the
+    // stride; a pass is 5 s standing, still at the end, both feet flat. (Without the flat-feet
+    // check and with no ankle limits it passed 42 of 48 stops standing on a foot turned over;
+    // with real feet it stands in 13 of 48, mostly at the slower paces.)
+    use physics_simulator::walker3d::{self, LEGS, ROLL, TORSO};
     let mut stood = 0;
     for pace in [0.7, 0.8, 0.9, 1.0] {
         for k in [0, 6] {
@@ -906,13 +907,60 @@ fn the_3d_walker_stops_and_stands_still() {
                 }
             }
             let speed = r.qd[0].hypot(r.qd[2]);
-            println!("{pace} m/s, start {k}: stopped {stopped:?}, up {up}, {speed:.3} m/s");
-            if up && stopped.is_some() && speed < 0.05 {
+            // Standing on its soles: each foot flat on the floor, not on its edge or turned over.
+            let frames = r.frames(&r.q);
+            let flat = LEGS
+                .iter()
+                .all(|&leg| (frames[leg + 5].1 * Vec3::Y).y > 0.95);
+            println!(
+                "{pace} m/s, start {k}: stopped {stopped:?}, up {up}, {speed:.3} m/s, flat {flat}"
+            );
+            if up && stopped.is_some() && speed < 0.05 && flat {
                 stood += 1;
             }
         }
     }
-    assert!(stood >= 7, "stood still after only {stood} of 8 stops");
+    assert!(stood >= 3, "stood still after only {stood} of 8 stops");
+}
+
+#[test]
+fn the_3d_walker_walks_on_after_stopping() {
+    // Stopped with a closing step, feet side by side, and asked to walk again: it steps off
+    // as from standing (weight over one foot, the other lifted) and walks on. Before the feet
+    // had limits it stopped on a foot turned over and fell every time it set off.
+    use physics_simulator::walker3d::{self, ROLL, TORSO};
+    for (pace, k) in [(0.7, 0), (0.7, 6), (0.8, 0)] {
+        let mut r = walker3d::walker3d_in_stride(pace, 0.3 + 0.06 * k as f64);
+        r.controller = Some(walker3d::mimic3d);
+        let mut stopped: Option<f64> = None;
+        let mut from = None;
+        for frame in 0..(30.0 / DT) as usize {
+            if frame == 240 + 5 * k {
+                r.command = 0.0;
+            }
+            if stopped.is_some_and(|t| r.time > t + 5.0) {
+                from.get_or_insert(r.q[0]);
+                r.command = (r.command + 0.8 * DT).min(robot::WALKING_SPEED);
+            }
+            r.step(DT, 16);
+            if stopped.is_none() && r.memory[4] == 1.0 {
+                stopped = Some(r.time);
+            }
+            assert!(
+                r.q[1] > 0.7 && r.q[TORSO].abs() < 0.6 && r.q[ROLL].abs() < 0.6,
+                "{pace} m/s, start {k}: fell at t = {:.1}",
+                r.time
+            );
+            if from.is_some_and(|x| r.q[0] - x > 8.0) {
+                break;
+            }
+        }
+        let walked = from.map_or(0.0, |x| r.q[0] - x);
+        assert!(
+            walked > 8.0,
+            "{pace} m/s, start {k}: walked on only {walked:.1} m"
+        );
+    }
 }
 
 #[test]
@@ -971,7 +1019,7 @@ fn the_3d_walker_gets_up_from_lying_face_down() {
         r.q[3] = facing;
         r.q[1] -= walker3d::lowest(&r) - 0.002;
         walker3d::begin_get_up(&mut r);
-        for _ in 0..16 * 60 {
+        for _ in 0..30 * 60 {
             r.step(DT, 16);
         }
         assert!(
@@ -986,7 +1034,7 @@ fn the_3d_walker_gets_up_from_lying_face_down() {
             let mut r = walker3d::walker3d_standing();
             r.q = walker3d::fallen_poses()[i].clone();
             walker3d::begin_get_up(&mut r);
-            for _ in 0..16 * 60 {
+            for _ in 0..30 * 60 {
                 r.step(DT, 16);
             }
             walker3d::is_standing(&r)

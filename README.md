@@ -420,21 +420,53 @@ Two more were needed to walk on from there: the policy's corrections are left ou
 lift has to be quick, thigh up as well as knee bent, or the stance knee sags and the foot
 never clears.
 
-Limits: its stops stand on a foot turned over (see Stopping), and once stopped it cannot walk
-on, which was tried at length. It gets up from lying any
-way up, kneeling or a crouch.
+Limits: asked to stop, it stands in only about a quarter of stops (see Stopping); those it
+does, it walks on from. It gets up from lying any way up, kneeling or a crouch.
 
-**Stopping.** It stops and stands still: asked to stop at 0.7 to 1.0 m/s, from twelve points
-in the stride each, it stood 5 s (and stood still) after 42 of 48 stops
-(`the_3d_walker_stops_and_stands_still`). Each foot leaning on its own ankle, it had fallen
-after every one, within about 2 s. What did it is standing on two feet as one support
+**Stopping.** Asked to stop at 0.7 to 1.0 m/s, it stops at a footfall, its feet a stride
+apart, and takes a closing step (`walker3d::close`): it brakes onto the front foot, then
+lifts the rear one and brings it up beside it. Of 48 stops (twelve points in the stride at
+each pace) it stands 5 s, still, both feet flat, after 13: 7, 3, 3 and 0 of 12 at 0.7, 0.8,
+0.9 and 1.0 m/s; of 48 others it was not tuned on, 10
+(`the_3d_walker_stops_and_stands_still`). Every stop that holds walks on again when asked, as
+from standing (`the_3d_walker_walks_on_after_stopping`; 4 of 4 tried). Feet side by side it
+stands, as it rises (below), on two feet as one support
 (`walker3d::share`), the way a humanoid robot balances: the floor's push on the body is put
 where it drives the capture point (where the body would come to rest, `com + v/ω`) back to
 the middle of the feet, anywhere in the outline of both soles, by sharing the weight between
 them, and each foot's share (a force at a point on its sole) becomes its leg's joint torques
-through the leg's Jacobian. The stop needs nothing else: the same footfall, the same planar
-rule for when.
+through the leg's Jacobian. Braking, that point is driven not to the middle but along the line
+between the soles to the front one (the body only stays over the two soles' outline that
+way), and once the forward motion is braked the body stands on the front foot (`balance`)
+while the rear one is lifted, its thigh set by solving the leg's reach for the foot to land
+beside the other, the knee straightening as the gap closes.
 
+- It does not do better because of where it stops. At the footfall the planar walker stops
+  on, the weight is still over the rear foot (8-13 cm aside of the front one) and the
+  capture point already past the front toe, so braking wants the centre of pressure at the
+  front toe and moving the weight across wants it toward the rear foot, behind. At 1.0 m/s
+  the feet land 57 cm apart and 34 cm aside. It cannot slow down first: asked to walk at
+  0.4 to 0.6 m/s it falls before stopping.
+- The share's push barely moved the weight sideways. Taken from the floor's springs under
+  each corner, the centre of pressure stayed 3-6 cm inside the front foot while the share
+  asked for it to move 4.5 cm toward the rear one: the legs and floor are a closed loop, and
+  how the weight splits between the feet is set by what the joints squeeze against each
+  other (here the hips holding the torso upright), not by each leg's own push. The hips
+  sliding the pelvis over instead, as for stepping off, took it from 8 to 13 of 48.
+- Waiting until it is over the front foot sideways before lifting the rear one did worse
+  (8): the rear foot, lifted as soon as the forward motion is braked, lands where the body
+  drifts, as in walking.
+- An evolution search over its 15 numbers found 21 of the 48 but 8 of 48 others: fitted to
+  those stops, not better, and not used.
+
+Before the feet had limits:
+
+- It stood after 42 of 48 stops, each on a foot turned over (ankle past -1.2 rad or the
+  foot's roll past 1 rad, mostly upside down): the shared push through the ankle, meant for
+  a flat sole, rolled a foot that was on its toes or edge on over, and a foot spinning free
+  passes no torque. With ankle limits (-1.2 to 2.2) and the feet's roll within ±0.8 it
+  stood in 3; the share now turns a foot tipped past 0.25 rad back flat instead of pushing
+  through it (12). Holding the feet flat with no push through the ankles, none.
 - Two details mattered. Holding the hip at the height it stopped at, not straightening the
   knees on top of supporting the weight, which bounced both feet off the floor. And how hard
   the capture point is pulled back: pushing from half its distance beyond it, not its full
@@ -448,19 +480,8 @@ rule for when.
   walking, or the front one before it is flat), and the body is driven on. A spring holding
   the feet flat made it worse either way round (in an earlier version, 5 and 0 of 24 where
   it stood 14).
-- Its feet do not stay sole down, so the 42 is not a stop a body could make. The ankles and
-  feet's roll have no limits, and in every one of the 48 stops a foot turns over (ankle past
-  -1.2 rad or the foot's roll past 1 rad; mostly upside down, the ankle near -3.4), each
-  stop that stands included: the shared push through the ankle, meant for a flat sole,
-  rolls a foot that is on its toes or edge on over. With ankle limits (-1.2 to 2.2) and the
-  feet's roll within ±0.8, 3 of 48 stand; turning a tipped foot back flat instead of pushing
-  through it, 12, the rest falling sideways over the rear foot, which stopped a stride
-  behind cannot be flat. Holding the feet flat with no push through the ankles, none.
-- Walking on from where it stopped does not work yet: 0 of 8, falling within 1-2 s. Its
-  step-off from standing is the one for feet together (weight slid over one foot, the other
-  lifted), and stopped, its feet are a stride or a hip's width and more apart; the slide
-  then bounces it off the floor. Keeping the stand's pose in step with the legs, or setting
-  off straight into the walk when a stride apart, did not help.
+- Walking on from where it stopped failed: 0 of 8, falling within 1-2 s. Its step-off from
+  standing is the one for feet together, and its feet were a stride apart, one turned over.
 
 Before this, what was tried, with each foot leaning on its own ankle: asked to stop it fell
 within two seconds. It stops at the footfall the planar walker would stop on,
@@ -612,8 +633,8 @@ the torso upright. Why following the captures from the floor is hard:
   foot's roll is held flat while crawling and let go as it sits back: kneeling, the feet lie
   along the shins and the knees and feet close a loop through the floor, and a foot held at
   an angle fought it, rocking the body by up to 0.4 rad and sliding it about. From lying flat
-  facing any way it stands up (`the_3d_walker_gets_up_from_lying_face_down`), and from 90 of
-  96 noisy starts. Of the 24 recorded falls it stands from 13: 7 of the 9 that ended face
+  facing any way it stands up within 30 s (`the_3d_walker_gets_up_from_lying_face_down`),
+  and from 95 of 96 noisy starts (92 within 16 s). Of the 24 recorded falls it stands from 13: 7 of the 9 that ended face
   down, and some on a side, which lying flat rolls onto the front. Without first lying flat,
   4 of 24: the keyframes were found from lying straight.
 - **Rolling over** (`walker3d::begin_get_up`, not face down). Lying on its back or a side, it
@@ -624,13 +645,13 @@ the torso upright. Why following the captures from the floor is hard:
   29 generations; of 48 it had not seen, 45 rolled over). The root's hinges are switched
   clear of their lock as it passes over its side. A roll that leaves it not face down, or a
   crawl that ends anywhere but kneeling upright, starts the get-up again. Within 30 s it
-  stands from lying face up facing any way and from 46 of 48 noisy face-up starts
-  (`the_3d_walker_gets_up_from_lying_on_its_back`), and from 23 of the 24 recorded falls,
-  any way up, with no simulation blow-ups. Without trying again, 21 of 24.
+  stands from lying face up facing any way and from 47 of 48 noisy face-up starts
+  (`the_3d_walker_gets_up_from_lying_on_its_back`), and from 22 of the 24 recorded falls,
+  any way up, with no simulation blow-ups.
 
-What is left: rising from a kneel that is not still. Started
-in kneels with each joint off a little and moving (up to 0.5 rad/s turning), 11 of 24 stand.
-The 13 that do not never leave the floor: their hips drift forward off the heels onto the
+What is left: stopping from walking pace (above), and rising from a kneel that is not still.
+Started in kneels with each joint off a little and moving (up to 0.5 rad/s turning), 17 of
+24 stand (11 before the feet had limits). Those that did not, before, never left the floor: their hips drift forward off the heels onto the
 knees, which the ankles then cannot lift, and the hand-over to walking, at hip height 0.45,
 throws them over; those that stand sit back over their heels. In 1 of the 24 the simulation
 used to blow up. Risen, it balances under `drive3d`, which, knocked over, kept driving as if
