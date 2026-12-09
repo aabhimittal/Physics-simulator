@@ -458,6 +458,14 @@ beside the other, the knee straightening as the gap closes.
   drifts, as in walking.
 - An evolution search over its 15 numbers found 21 of the 48 but 8 of 48 others: fitted to
   those stops, not better, and not used.
+- Closing that loop did not help either. Measuring the centre of pressure from how deep each
+  sole's corners sink and asking the share for the target plus the miss halved the miss (9 cm
+  to 4-5), but stood 14 of 48 (14 at twice the gain): in the stops that fall the capture point
+  leaves the soles' outline within 0.3 s, to 35 cm outside by the fall, past where any push
+  from inside it can bring it back. Not used.
+- Nor retraining the walking policy with the feet's limits, from the shipped one, so it might
+  arrive at the stop slower: by 0.32M steps its return had not regained its start (146 for
+  182) and it stood 12 then 5 of 48, some falling before they stopped.
 
 Before the feet had limits:
 
